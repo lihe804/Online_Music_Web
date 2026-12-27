@@ -32,6 +32,9 @@ export const usePlayerStore = defineStore('player', () => {
   let lastEnergyUpdate = 0
   let energyData: Uint8Array<ArrayBuffer> | null = null
   let playbackRevision = 0
+  let trackSwitchTimer: number | null = null
+  let pendingAutoplay = false
+  const trackSwitchDelay = 160
 
   audio.volume = volume.value
   audio.src = currentTrack.value.audioUrl
@@ -106,7 +109,7 @@ export const usePlayerStore = defineStore('player', () => {
     energyFrame = requestAnimationFrame(updateEnergy)
   }
 
-  async function play() {
+  async function startPlayback() {
     const revision = playbackRevision
     error.value = ''
     isLoading.value = true
@@ -123,7 +126,19 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
+  async function play() {
+    if (trackSwitchTimer !== null) {
+      loadTrack(currentIndex.value, true)
+      return
+    }
+    await startPlayback()
+  }
+
   function pause() {
+    if (trackSwitchTimer !== null) {
+      loadTrack(currentIndex.value, false)
+      return
+    }
     playbackRevision += 1
     isLoading.value = false
     isPlaying.value = false
@@ -137,7 +152,7 @@ export const usePlayerStore = defineStore('player', () => {
     else void play()
   }
 
-  function loadTrack(index: number, autoplay = false) {
+  function resetTrackState(index: number, autoplay: boolean) {
     const normalized = (index + tracks.length) % tracks.length
     playbackRevision += 1
     audio.pause()
@@ -148,10 +163,28 @@ export const usePlayerStore = defineStore('player', () => {
     currentTime.value = 0
     duration.value = 0
     error.value = ''
+    updateMediaSession()
+  }
+
+  function loadTrack(index: number, autoplay = false) {
+    if (trackSwitchTimer !== null) {
+      window.clearTimeout(trackSwitchTimer)
+      trackSwitchTimer = null
+    }
+    resetTrackState(index, autoplay)
     audio.src = currentTrack.value.audioUrl
     audio.load()
-    updateMediaSession()
-    if (autoplay) void play()
+    if (autoplay) void startPlayback()
+  }
+
+  function queueTrack(index: number, autoplay: boolean) {
+    if (trackSwitchTimer !== null) window.clearTimeout(trackSwitchTimer)
+    resetTrackState(index, autoplay)
+    pendingAutoplay = autoplay
+    trackSwitchTimer = window.setTimeout(() => {
+      trackSwitchTimer = null
+      loadTrack(currentIndex.value, pendingAutoplay)
+    }, trackSwitchDelay)
   }
 
   function playTrack(track: Track) {
@@ -163,11 +196,11 @@ export const usePlayerStore = defineStore('player', () => {
 
   function selectTrack(track: Track) {
     const index = tracks.findIndex((item) => item.id === track.id)
-    if (index >= 0 && index !== currentIndex.value) loadTrack(index, isPlaying.value || isLoading.value)
+    if (index >= 0 && index !== currentIndex.value) queueTrack(index, isPlaying.value || isLoading.value)
   }
 
   function next(autoplay = isPlaying.value || isLoading.value) {
-    loadTrack(currentIndex.value + 1, autoplay)
+    queueTrack(currentIndex.value + 1, autoplay)
   }
 
   function previous(autoplay = isPlaying.value || isLoading.value) {
@@ -175,11 +208,11 @@ export const usePlayerStore = defineStore('player', () => {
       audio.currentTime = 0
       return
     }
-    loadTrack(currentIndex.value - 1, autoplay)
+    queueTrack(currentIndex.value - 1, autoplay)
   }
 
   function seek(ratio: number) {
-    if (!Number.isFinite(audio.duration)) return
+    if (trackSwitchTimer !== null || !Number.isFinite(audio.duration)) return
     audio.currentTime = Math.min(1, Math.max(0, ratio)) * audio.duration
   }
 
@@ -198,6 +231,10 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   audio.addEventListener('play', () => {
+    if (trackSwitchTimer !== null) {
+      audio.pause()
+      return
+    }
     isPlaying.value = true
     error.value = ''
     startEnergyLoop()
@@ -207,22 +244,25 @@ export const usePlayerStore = defineStore('player', () => {
     stopEnergyLoop()
   })
   audio.addEventListener('waiting', () => {
-    isLoading.value = true
+    if (trackSwitchTimer === null) isLoading.value = true
   })
   audio.addEventListener('canplay', () => {
-    isLoading.value = false
+    if (trackSwitchTimer === null) isLoading.value = false
   })
   audio.addEventListener('loadedmetadata', () => {
-    duration.value = audio.duration
+    if (trackSwitchTimer === null) duration.value = audio.duration
   })
   audio.addEventListener('durationchange', () => {
-    duration.value = Number.isFinite(audio.duration) ? audio.duration : 0
+    if (trackSwitchTimer === null) duration.value = Number.isFinite(audio.duration) ? audio.duration : 0
   })
   audio.addEventListener('timeupdate', () => {
-    currentTime.value = audio.currentTime
+    if (trackSwitchTimer === null) currentTime.value = audio.currentTime
   })
-  audio.addEventListener('ended', () => next(true))
+  audio.addEventListener('ended', () => {
+    if (trackSwitchTimer === null) next(true)
+  })
   audio.addEventListener('error', () => {
+    if (trackSwitchTimer !== null) return
     isLoading.value = false
     isPlaying.value = false
     stopEnergyLoop()

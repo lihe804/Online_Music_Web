@@ -55,6 +55,10 @@ function activate(index: number) {
   emit('activate', (index + tracks.length) % tracks.length)
 }
 
+function step(direction: number) {
+  activate(player.currentIndex + direction)
+}
+
 function handleCardClick(index: number) {
   if (index === props.activeIndex) emit('open', tracks[index]!.slug)
   else activate(index)
@@ -69,7 +73,7 @@ function handlePointerUp(event: PointerEvent) {
   const distance = event.clientX - pointerStart.value
   pointerStart.value = null
   if (Math.abs(distance) < 45) return
-  activate(props.activeIndex + (distance < 0 ? 1 : -1))
+  step(distance < 0 ? 1 : -1)
 }
 </script>
 
@@ -81,8 +85,8 @@ function handlePointerUp(event: PointerEvent) {
       role="group"
       aria-roledescription="轮播"
       :aria-label="`${activeTrack.title}，第 ${activeIndex + 1} 首，共 ${tracks.length} 首。使用左右方向键切换。`"
-      @keydown.left.prevent="activate(activeIndex - 1)"
-      @keydown.right.prevent="activate(activeIndex + 1)"
+      @keydown.left.prevent="step(-1)"
+      @keydown.right.prevent="step(1)"
       @pointerdown="handlePointerDown"
       @pointerup="handlePointerUp"
       @pointercancel="pointerStart = null"
@@ -126,7 +130,7 @@ function handlePointerUp(event: PointerEvent) {
     </div>
 
     <div class="coverflow__controls">
-      <button class="icon-button" aria-label="上一张封面" @click="activate(activeIndex - 1)"><ChevronLeft :size="20" /></button>
+      <button class="icon-button" aria-label="上一张封面" @click="step(-1)"><ChevronLeft :size="20" /></button>
       <div class="coverflow__pagination" aria-label="选择歌曲">
         <button
           v-for="(track, index) in tracks"
@@ -137,7 +141,7 @@ function handlePointerUp(event: PointerEvent) {
           @click="activate(index)"
         />
       </div>
-      <button class="icon-button" aria-label="下一张封面" @click="activate(activeIndex + 1)"><ChevronRight :size="20" /></button>
+      <button class="icon-button" aria-label="下一张封面" @click="step(1)"><ChevronRight :size="20" /></button>
     </div>
   </section>
 </template>
