@@ -12,7 +12,7 @@ export function formatTime(value: number) {
 
 export const usePlayerStore = defineStore('player', () => {
   const audio = new Audio()
-  audio.preload = 'metadata'
+  audio.preload = 'auto'
 
   const currentIndex = ref(0)
   const currentTrack = computed<Track>(() => tracks[currentIndex.value] ?? tracks[0]!)
@@ -31,6 +31,7 @@ export const usePlayerStore = defineStore('player', () => {
   let energyFrame = 0
   let lastEnergyUpdate = 0
   let energyData: Uint8Array<ArrayBuffer> | null = null
+  let playbackRevision = 0
 
   audio.volume = volume.value
   audio.src = currentTrack.value.audioUrl
@@ -46,8 +47,8 @@ export const usePlayerStore = defineStore('player', () => {
     })
     navigator.mediaSession.setActionHandler('play', () => void play())
     navigator.mediaSession.setActionHandler('pause', pause)
-    navigator.mediaSession.setActionHandler('previoustrack', () => previous(isPlaying.value))
-    navigator.mediaSession.setActionHandler('nexttrack', () => next(isPlaying.value))
+    navigator.mediaSession.setActionHandler('previoustrack', () => previous())
+    navigator.mediaSession.setActionHandler('nexttrack', () => next())
   }
 
   async function prepareAnalyser() {
@@ -106,30 +107,43 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   async function play() {
+    const revision = playbackRevision
     error.value = ''
     isLoading.value = true
     try {
       await prepareAnalyser()
+      if (revision !== playbackRevision) return
       await audio.play()
     } catch (err) {
+      if (revision !== playbackRevision) return
       error.value = err instanceof Error ? err.message : '音频暂时无法播放'
       isPlaying.value = false
     } finally {
-      isLoading.value = false
+      if (revision === playbackRevision) isLoading.value = false
     }
   }
 
   function pause() {
+    playbackRevision += 1
+    isLoading.value = false
+    isPlaying.value = false
+    error.value = ''
+    stopEnergyLoop()
     audio.pause()
   }
 
   function toggle() {
-    if (isPlaying.value) pause()
+    if (isPlaying.value || isLoading.value) pause()
     else void play()
   }
 
   function loadTrack(index: number, autoplay = false) {
     const normalized = (index + tracks.length) % tracks.length
+    playbackRevision += 1
+    audio.pause()
+    isPlaying.value = false
+    isLoading.value = autoplay
+    stopEnergyLoop()
     currentIndex.value = normalized
     currentTime.value = 0
     duration.value = 0
@@ -149,14 +163,14 @@ export const usePlayerStore = defineStore('player', () => {
 
   function selectTrack(track: Track) {
     const index = tracks.findIndex((item) => item.id === track.id)
-    if (index >= 0 && index !== currentIndex.value) loadTrack(index, false)
+    if (index >= 0 && index !== currentIndex.value) loadTrack(index, isPlaying.value || isLoading.value)
   }
 
-  function next(autoplay = isPlaying.value) {
+  function next(autoplay = isPlaying.value || isLoading.value) {
     loadTrack(currentIndex.value + 1, autoplay)
   }
 
-  function previous(autoplay = isPlaying.value) {
+  function previous(autoplay = isPlaying.value || isLoading.value) {
     if (currentTime.value > 4) {
       audio.currentTime = 0
       return
