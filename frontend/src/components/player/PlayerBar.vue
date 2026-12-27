@@ -116,6 +116,7 @@ function handleVolume(event: Event) {
   z-index: 300;
   max-width: 1180px;
   margin: auto;
+  transition: left 240ms var(--ease);
 }
 
 .player-shell__aura {

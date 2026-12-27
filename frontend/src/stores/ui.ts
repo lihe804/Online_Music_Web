@@ -6,6 +6,7 @@ export const useUiStore = defineStore('ui', () => {
   const authOpen = ref(false)
   const mobileNavOpen = ref(false)
   const immersiveOpen = ref(false)
+  const sidebarCollapsed = ref(localStorage.getItem('sound-emotion-sidebar-collapsed') === 'true')
   const toastMessage = ref('')
   let toastTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -15,6 +16,11 @@ export const useUiStore = defineStore('ui', () => {
     toastTimer = setTimeout(() => {
       toastMessage.value = ''
     }, 3200)
+  }
+
+  function toggleSidebar() {
+    sidebarCollapsed.value = !sidebarCollapsed.value
+    localStorage.setItem('sound-emotion-sidebar-collapsed', String(sidebarCollapsed.value))
   }
 
   function closeOverlays() {
@@ -29,8 +35,10 @@ export const useUiStore = defineStore('ui', () => {
     authOpen,
     mobileNavOpen,
     immersiveOpen,
+    sidebarCollapsed,
     toastMessage,
     toast,
+    toggleSidebar,
     closeOverlays,
   }
 })

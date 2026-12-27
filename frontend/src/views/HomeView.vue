@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, type CSSProperties } from 'vue'
+import { computed, type CSSProperties } from 'vue'
 import { useRouter, RouterLink } from 'vue-router'
 import { ArrowRight, ArrowUpRight, Headphones } from '@lucide/vue'
 import CoverFlow from '../components/carousel/CoverFlow.vue'
@@ -9,8 +9,7 @@ import { usePlayerStore } from '../stores/player'
 
 const router = useRouter()
 const player = usePlayerStore()
-const activeIndex = ref(0)
-const activeTrack = computed(() => tracks[activeIndex.value] ?? tracks[0]!)
+const activeTrack = computed(() => player.currentTrack)
 const heroStyle = computed<CSSProperties>(() => {
   const level = activeTrack.value.id === player.currentTrack.id && player.isPlaying ? player.audioLevel : 0
   return {
@@ -20,6 +19,11 @@ const heroStyle = computed<CSSProperties>(() => {
     '--ambient-scale': 1.15 + level * 0.018,
   }
 })
+
+function activateTrack(index: number) {
+  const track = tracks[index]
+  if (track) player.selectTrack(track)
+}
 
 function openTrack(slug: string) {
   void router.push(`/tracks/${slug}`)
@@ -47,12 +51,12 @@ function openTrack(slug: string) {
         </div>
       </header>
 
-      <CoverFlow :active-index="activeIndex" @activate="activeIndex = $event" @open="openTrack" />
+      <CoverFlow :active-index="player.currentIndex" @activate="activateTrack" @open="openTrack" />
 
       <div class="hero-caption">
         <Transition name="caption" mode="out-in">
           <div :key="activeTrack.id" class="hero-caption__copy">
-            <span>TRACK {{ String(activeIndex + 1).padStart(2, '0') }}</span>
+            <span>TRACK {{ String(player.currentIndex + 1).padStart(2, '0') }}</span>
             <p>{{ activeTrack.description }}</p>
           </div>
         </Transition>

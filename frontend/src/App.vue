@@ -38,7 +38,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeyboard))
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'sidebar-collapsed': ui.sidebarCollapsed }">
     <AppSidebar />
     <MobileHeader />
     <Transition name="nav-backdrop">
@@ -47,7 +47,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeyboard))
 
     <div class="app-main">
       <RouterView v-slot="{ Component, route }">
-        <component :is="Component" :key="route.path" />
+        <component :is="Component" :key="route.name" />
       </RouterView>
     </div>
 
@@ -70,6 +70,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeyboard))
 .app-main {
   min-height: 100vh;
   margin-left: var(--sidebar-width);
+  transition: margin-left 240ms var(--ease);
+}
+
+@media (min-width: 1024px) {
+  .app-shell.sidebar-collapsed {
+    --sidebar-width: 84px;
+  }
 }
 
 .mobile-nav-backdrop {
@@ -100,6 +107,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeyboard))
   box-shadow: var(--shadow-pop);
   transform: translateX(-50%);
   backdrop-filter: blur(20px);
+  transition: left 240ms var(--ease);
 }
 
 .toast > svg {

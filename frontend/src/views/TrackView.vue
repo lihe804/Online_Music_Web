@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, watch, type CSSProperties } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, ref, watch, type CSSProperties } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ArrowRight, AudioLines, Maximize2, Pause, Play } from '@lucide/vue'
 import CommentSection from '../components/music/CommentSection.vue'
 import TrackCard from '../components/music/TrackCard.vue'
@@ -9,18 +9,57 @@ import { usePlayerStore } from '../stores/player'
 import { useUiStore } from '../stores/ui'
 
 const route = useRoute()
+const router = useRouter()
 const player = usePlayerStore()
 const ui = useUiStore()
-const track = computed(() => getTrackBySlug(String(route.params.slug)))
+const routeTrack = computed(() => getTrackBySlug(String(route.params.slug)))
+const track = computed(() => routeTrack.value ? player.currentTrack : undefined)
 const trackIndex = computed(() => track.value ? tracks.findIndex((item) => item.id === track.value!.id) : -1)
-const isPlaying = computed(() => track.value && player.currentTrack.id === track.value.id && player.isPlaying)
-const themeStyle = computed<CSSProperties>(() => ({
-  '--track-accent': track.value?.accent ?? '#75b7ff',
-  '--track-surface': track.value?.surface ?? '#151c24',
-}))
+const isPlaying = computed(() => Boolean(track.value && player.isPlaying))
+const tiltX = ref(0)
+const tiltY = ref(0)
+const themeStyle = computed<CSSProperties>(() => {
+  const level = isPlaying.value ? player.audioLevel : 0
+  return {
+    '--track-accent': track.value?.accent ?? '#75b7ff',
+    '--track-surface': track.value?.surface ?? '#151c24',
+    '--ambient-opacity': (0.44 + level * 0.18).toFixed(3),
+    '--ambient-scale': (1.06 + level * 0.025).toFixed(3),
+    '--artwork-scale': (1 + level * 0.008).toFixed(4),
+    '--artwork-glow-opacity': (0.36 + level * 0.3).toFixed(3),
+    '--artwork-glow-size': `${48 + level * 32}px`,
+    '--tilt-x': `${tiltX.value}deg`,
+    '--tilt-y': `${tiltY.value}deg`,
+  }
+})
 const relatedTracks = computed(() => {
   if (trackIndex.value < 0) return []
   return Array.from({ length: 4 }, (_, index) => tracks[(trackIndex.value + index + 1) % tracks.length]!)
+})
+
+function handleArtworkPointerMove(event: PointerEvent) {
+  if (event.pointerType !== 'mouse') return
+  const element = event.currentTarget as HTMLElement
+  const bounds = element.getBoundingClientRect()
+  const x = (event.clientX - bounds.left) / bounds.width - 0.5
+  const y = (event.clientY - bounds.top) / bounds.height - 0.5
+  tiltX.value = -y * 3.2
+  tiltY.value = x * 3.2
+}
+
+function resetArtworkTilt() {
+  tiltX.value = 0
+  tiltY.value = 0
+}
+
+watch(routeTrack, (value) => {
+  if (value && player.currentTrack.id !== value.id) player.selectTrack(value)
+}, { immediate: true })
+
+watch(() => player.currentTrack.slug, (slug) => {
+  if (route.name === 'track' && routeTrack.value && route.params.slug !== slug) {
+    void router.replace({ name: 'track', params: { slug } })
+  }
 })
 
 watch(track, (value) => {
@@ -30,43 +69,55 @@ watch(track, (value) => {
 
 <template>
   <main v-if="track" class="track-page" :style="themeStyle">
-    <div class="track-page__ambient" :style="{ backgroundImage: `url(${track.coverUrl})` }" aria-hidden="true" />
+    <div class="track-page__atmosphere" aria-hidden="true">
+      <Transition name="track-ambient">
+        <div :key="track.id" class="track-page__ambient" :style="{ backgroundImage: `url(${track.coverUrl})` }" />
+      </Transition>
+      <div class="track-page__atmosphere-light" />
+    </div>
     <div class="track-page__content">
       <RouterLink class="back-link" to="/discover"><ArrowLeft :size="16" /> 返回音乐列表</RouterLink>
 
       <section class="track-hero">
-        <div class="track-hero__artwork-wrap">
-          <div class="track-hero__artwork-glow" :style="{ backgroundImage: `url(${track.coverUrl})` }" />
-          <img class="track-hero__artwork" :src="track.coverUrl" :alt="`${track.title} — ${track.artist} 专辑封面`" />
-          <span class="track-hero__catalogue">SF—{{ String(trackIndex + 1).padStart(3, '0') }}</span>
+        <div class="track-hero__artwork-wrap" @pointermove="handleArtworkPointerMove" @pointerleave="resetArtworkTilt">
+          <div class="track-hero__artwork-glow" :style="{ backgroundImage: `url(${track.coverUrl})` }" aria-hidden="true" />
+          <Transition name="artwork" mode="out-in">
+            <div :key="track.id" class="track-hero__artwork-frame">
+              <img class="track-hero__artwork" :src="track.coverUrl" :alt="`${track.title} — ${track.artist} 专辑封面`" />
+              <span class="track-hero__catalogue">SF—{{ String(trackIndex + 1).padStart(3, '0') }}</span>
+              <span v-if="isPlaying" class="track-hero__playing"><AudioLines :size="13" /> 正在播放</span>
+            </div>
+          </Transition>
         </div>
 
-        <div class="track-hero__info">
-          <p class="eyebrow">TRACK {{ String(trackIndex + 1).padStart(2, '0') }} / {{ track.genres.join(' · ') }}</p>
-          <h1>{{ track.title }}</h1>
-          <p v-if="track.originalTitle" class="track-hero__original">{{ track.originalTitle }}</p>
-          <h2>{{ track.artist }}</h2>
-          <p class="track-hero__description">{{ track.description }}</p>
-          <div class="track-hero__tags">
-            <span v-for="mood in track.moods" :key="mood">{{ mood }}</span>
-            <span>{{ track.year }}</span>
+        <Transition name="track-info" mode="out-in">
+          <div :key="track.id" class="track-hero__info">
+            <p class="eyebrow">TRACK {{ String(trackIndex + 1).padStart(2, '0') }} / {{ track.genres.join(' · ') }}</p>
+            <h1>{{ track.title }}</h1>
+            <p v-if="track.originalTitle" class="track-hero__original">{{ track.originalTitle }}</p>
+            <h2>{{ track.artist }}</h2>
+            <p class="track-hero__description">{{ track.description }}</p>
+            <div class="track-hero__tags">
+              <span v-for="mood in track.moods" :key="mood">{{ mood }}</span>
+              <span>{{ track.year }}</span>
+            </div>
+            <div class="track-hero__actions">
+              <button class="primary-button" @click="player.playTrack(track)">
+                <Pause v-if="isPlaying" :size="18" fill="currentColor" />
+                <Play v-else :size="18" fill="currentColor" />
+                {{ isPlaying ? '暂停试听' : '播放歌曲' }}
+              </button>
+              <button class="secondary-button" @click="player.selectTrack(track); ui.immersiveOpen = true">
+                <Maximize2 :size="16" /> 沉浸模式
+              </button>
+            </div>
+            <div class="track-hero__album">
+              <AudioLines :size="16" />
+              <span>收录于</span>
+              <strong>{{ track.album }}</strong>
+            </div>
           </div>
-          <div class="track-hero__actions">
-            <button class="primary-button" @click="player.playTrack(track)">
-              <Pause v-if="isPlaying" :size="18" fill="currentColor" />
-              <Play v-else :size="18" fill="currentColor" />
-              {{ isPlaying ? '暂停试听' : '播放歌曲' }}
-            </button>
-            <button class="secondary-button" @click="player.selectTrack(track); ui.immersiveOpen = true">
-              <Maximize2 :size="16" /> 沉浸模式
-            </button>
-          </div>
-          <div class="track-hero__album">
-            <AudioLines :size="16" />
-            <span>收录于</span>
-            <strong>{{ track.album }}</strong>
-          </div>
-        </div>
+        </Transition>
       </section>
 
       <section class="track-story">
@@ -118,21 +169,51 @@ watch(track, (value) => {
   overflow: hidden;
 }
 
-.track-page__ambient {
+.track-page__atmosphere {
   position: absolute;
-  inset: -80px 0 auto;
-  height: 780px;
-  background-position: center;
-  background-size: cover;
-  filter: blur(90px) brightness(0.42) saturate(1.2);
-  opacity: 0.52;
+  inset: 0 0 auto;
+  height: 920px;
+  overflow: hidden;
   pointer-events: none;
 }
 
-.track-page__ambient::after {
+.track-page__ambient {
+  position: absolute;
+  inset: -120px;
+  background-position: center;
+  background-size: cover;
+  filter: blur(90px) brightness(0.42) saturate(1.2);
+  opacity: var(--ambient-opacity);
+  transform: scale(var(--ambient-scale));
+  transition: opacity 120ms linear, transform 120ms linear;
+  will-change: opacity, transform;
+}
+
+.track-page__atmosphere-light {
   position: absolute;
   inset: 0;
+  z-index: 1;
+  background:
+    radial-gradient(ellipse at 18% 32%, color-mix(in srgb, var(--track-accent) 16%, transparent), transparent 54%),
+    radial-gradient(ellipse at 82% 8%, color-mix(in srgb, var(--track-surface) 42%, transparent), transparent 62%);
+}
+
+.track-page__atmosphere::after {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
   content: '';
+  background: linear-gradient(to bottom, rgb(11 11 13 / 12%) 0%, rgb(11 11 13 / 40%) 48%, var(--bg) 96%);
+}
+
+.track-ambient-enter-active,
+.track-ambient-leave-active {
+  transition: opacity 380ms var(--ease);
+}
+
+.track-ambient-enter-from,
+.track-ambient-leave-to {
+  opacity: 0;
 }
 
 .track-page__content {
@@ -168,20 +249,35 @@ watch(track, (value) => {
 
 .track-hero__artwork-wrap {
   position: relative;
+  perspective: 1200px;
+  isolation: isolate;
 }
 
 .track-hero__artwork-glow {
   position: absolute;
-  inset: 12%;
+  inset: 10%;
+  z-index: -1;
   background-position: center;
   background-size: cover;
-  filter: blur(48px) saturate(1.25);
-  opacity: 0.42;
+  filter: blur(var(--artwork-glow-size)) saturate(1.25);
+  opacity: var(--artwork-glow-opacity);
   transform: translateY(20px);
+  transition: opacity 120ms linear, filter 120ms linear;
+  pointer-events: none;
+}
+
+.track-hero__artwork-frame {
+  position: relative;
+  border-radius: var(--radius-lg);
+  transform: perspective(1200px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y)) scale(var(--artwork-scale));
+  transform-style: preserve-3d;
+  transition: transform 120ms linear;
+  will-change: transform;
 }
 
 .track-hero__artwork {
   position: relative;
+  display: block;
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
@@ -190,10 +286,21 @@ watch(track, (value) => {
   box-shadow: 0 35px 90px rgb(0 0 0 / 44%);
 }
 
+.artwork-enter-active,
+.artwork-leave-active {
+  transition: opacity 180ms var(--ease);
+}
+
+.artwork-enter-from,
+.artwork-leave-to {
+  opacity: 0;
+}
+
 .track-hero__catalogue {
   position: absolute;
   right: -12px;
   bottom: 24px;
+  z-index: 2;
   padding: 8px 12px;
   color: rgb(255 255 255 / 72%);
   font-size: 10px;
@@ -202,6 +309,38 @@ watch(track, (value) => {
   border: 1px solid rgb(255 255 255 / 14%);
   border-radius: var(--radius-full);
   backdrop-filter: blur(14px);
+}
+
+.track-hero__playing {
+  position: absolute;
+  bottom: 24px;
+  left: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 11px;
+  color: rgb(255 255 255 / 78%);
+  font-size: 10px;
+  background: rgb(10 10 12 / 48%);
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: var(--radius-full);
+  backdrop-filter: blur(14px);
+}
+
+.track-info-enter-active,
+.track-info-leave-active {
+  transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+}
+
+.track-info-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.track-info-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
 }
 
 .track-hero__info .eyebrow {
@@ -420,6 +559,16 @@ watch(track, (value) => {
   .related-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 28px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track-page__ambient {
+    transform: scale(1.06);
+  }
+
+  .track-hero__artwork-frame {
+    transform: none;
   }
 }
 </style>

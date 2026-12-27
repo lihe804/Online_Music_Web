@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
-import { AudioLines, BookOpen, Compass, Home, LogOut, Search, UserRound, X } from '@lucide/vue'
+import { AudioLines, BookOpen, Compass, Home, LogOut, PanelLeftClose, PanelLeftOpen, Search, UserRound, X } from '@lucide/vue'
 import { useUiStore } from '../../stores/ui'
 import { useUserStore } from '../../stores/user'
 
@@ -24,19 +24,32 @@ function handleUserAction() {
 </script>
 
 <template>
-  <aside class="sidebar" :class="{ 'is-open': ui.mobileNavOpen }" aria-label="主导航">
+  <aside id="primary-sidebar" class="sidebar" :class="{ 'is-open': ui.mobileNavOpen, 'is-collapsed': ui.sidebarCollapsed }" aria-label="主导航">
     <div class="sidebar__top">
       <RouterLink class="brand" to="/" aria-label="Sound Emotion 首页" @click="ui.mobileNavOpen = false">
         <span class="brand__mark" aria-hidden="true"><AudioLines :size="23" :stroke-width="1.7" /></span>
         <span class="brand__word">sound emotion</span>
         <span class="brand__edition">VOL. 01</span>
       </RouterLink>
-      <button class="icon-button sidebar__close" aria-label="关闭导航" @click="ui.mobileNavOpen = false">
-        <X :size="20" />
-      </button>
+      <div class="sidebar__top-actions">
+        <button
+          class="icon-button sidebar__collapse"
+          aria-controls="primary-sidebar"
+          :aria-expanded="!ui.sidebarCollapsed"
+          :aria-label="ui.sidebarCollapsed ? '展开侧栏' : '收纳侧栏'"
+          :title="ui.sidebarCollapsed ? '展开侧栏' : '收纳侧栏'"
+          @click="ui.toggleSidebar()"
+        >
+          <PanelLeftOpen v-if="ui.sidebarCollapsed" :size="17" :stroke-width="1.7" />
+          <PanelLeftClose v-else :size="17" :stroke-width="1.7" />
+        </button>
+        <button class="icon-button sidebar__close" aria-label="关闭导航" @click="ui.mobileNavOpen = false">
+          <X :size="20" />
+        </button>
+      </div>
     </div>
 
-    <button class="sidebar__search" @click="ui.searchOpen = true; ui.mobileNavOpen = false">
+    <button class="sidebar__search" aria-label="搜索音乐" :title="ui.sidebarCollapsed ? '搜索音乐 Ctrl K' : undefined" @click="ui.searchOpen = true; ui.mobileNavOpen = false">
       <Search :size="17" :stroke-width="1.8" />
       <span>搜索音乐</span>
       <kbd>Ctrl K</kbd>
@@ -48,6 +61,8 @@ function handleUserAction() {
         :key="item.to"
         :to="item.to"
         class="nav-item"
+        :data-label="item.label"
+        :title="ui.sidebarCollapsed ? item.label : undefined"
         active-class="is-active"
         exact-active-class="is-active"
         @click="ui.mobileNavOpen = false"
@@ -60,7 +75,7 @@ function handleUserAction() {
     <div class="sidebar__spacer" />
 
     <div class="sidebar__account">
-      <button class="account-button" @click="handleUserAction">
+      <button class="account-button" :aria-label="user.isAuthenticated ? '退出本地演示账户' : '登录'" :title="ui.sidebarCollapsed ? (user.isAuthenticated ? '退出本地演示账户' : '登录') : undefined" @click="handleUserAction">
         <span class="account-button__avatar">
           <UserRound v-if="!user.isAuthenticated" :size="17" :stroke-width="1.7" />
           <template v-else>{{ user.user?.displayName.slice(0, 1).toUpperCase() }}</template>
@@ -89,13 +104,26 @@ function handleUserAction() {
   border-radius: var(--radius-lg);
   box-shadow: 0 12px 40px rgb(0 0 0 / 14%);
   backdrop-filter: blur(28px) saturate(135%);
+  transition: width 240ms var(--ease), padding 240ms var(--ease);
 }
 
 .sidebar__top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 8px;
+  gap: 4px;
+}
+
+.sidebar__top-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.sidebar__collapse {
+  width: 30px;
+  height: 30px;
+  color: var(--text-faint);
 }
 
 .brand {
@@ -113,7 +141,7 @@ function handleUserAction() {
 }
 
 .brand__word {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.05em;
 }
@@ -270,6 +298,88 @@ function handleUserAction() {
   white-space: nowrap;
 }
 
+@media (min-width: 1024px) {
+  .sidebar.is-collapsed {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .sidebar.is-collapsed .sidebar__top {
+    flex-direction: column;
+    gap: 16px;
+    justify-content: center;
+  }
+
+  .sidebar.is-collapsed .brand__word,
+  .sidebar.is-collapsed .brand__edition,
+  .sidebar.is-collapsed .sidebar__search span,
+  .sidebar.is-collapsed .sidebar__search kbd,
+  .sidebar.is-collapsed .nav-item > span,
+  .sidebar.is-collapsed .account-button__text,
+  .sidebar.is-collapsed .account-button > svg {
+    display: none;
+  }
+
+  .sidebar.is-collapsed .sidebar__search {
+    justify-content: center;
+    width: 40px;
+    margin: 28px auto 20px;
+    padding: 0;
+  }
+
+  .sidebar.is-collapsed .nav-item {
+    justify-content: center;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .sidebar.is-collapsed .nav-item.is-active::after {
+    position: absolute;
+    top: 8px;
+    right: 5px;
+    width: 3px;
+    height: 3px;
+    margin: 0;
+  }
+
+  .sidebar.is-collapsed .nav-item::before {
+    position: absolute;
+    left: calc(100% + 20px);
+    z-index: 20;
+    padding: 8px 12px;
+    color: var(--text-body);
+    font-size: 12px;
+    font-weight: 400;
+    white-space: nowrap;
+    content: attr(data-label);
+    background: rgb(35 35 39 / 96%);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-pop);
+    opacity: 0;
+    transform: translateX(-4px);
+    transition: opacity 150ms var(--ease), transform 150ms var(--ease);
+    pointer-events: none;
+  }
+
+  .sidebar.is-collapsed .nav-item:hover::before,
+  .sidebar.is-collapsed .nav-item:focus-visible::before {
+    opacity: 1;
+    transform: translateX(0);
+  }
+
+  .sidebar.is-collapsed .sidebar__account {
+    display: flex;
+    justify-content: center;
+  }
+
+  .sidebar.is-collapsed .account-button {
+    justify-content: center;
+    width: 44px;
+    padding: 7px 0;
+  }
+}
+
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .sidebar {
     background: #17171a;
@@ -289,6 +399,10 @@ function handleUserAction() {
 
   .sidebar.is-open {
     transform: translateX(0);
+  }
+
+  .sidebar__collapse {
+    display: none;
   }
 
   .sidebar__close {
