@@ -1,4 +1,4 @@
-# SoundField 接口文档 v1
+# Sound Emotion 接口文档 v1
 
 > API Base Path：`/api/v1`  
 > 内容规模：约 10 首人工策划作品  
@@ -95,7 +95,7 @@ JSON 请求：
 
 登录成功后，服务端创建会话并设置 Cookie：
 
-- 名称建议：`SOUNDFIELD_SESSION`。
+- 名称建议：`SOUND_EMOTION_SESSION`。
 - `HttpOnly`：开启，前端 JavaScript 不读取会话值。
 - `Secure`：生产 HTTPS 环境开启。
 - `SameSite=Lax`：默认；生产前后端保持同源。
@@ -210,9 +210,9 @@ JSON 请求：
 {
   "data": {
     "hero": {
-      "eyebrow": "A CURATED MUSIC EXHIBITION",
-      "title": "让每一种声音，都有自己的色彩。",
-      "description": "十首作品，十种情绪，一场可以聆听的视觉展览。"
+      "eyebrow": "SOUND EMOTION · MUSIC IN FOCUS",
+      "title": "此刻 只听这一首",
+      "description": "从熟悉的旋律到没听过的声音，按自己的节奏选一首。"
     },
     "tracks": [
       {
@@ -222,7 +222,7 @@ JSON 请求：
         "subtitle": null,
         "artist": {
           "id": "art_001",
-          "name": "SoundField Studio"
+          "name": "Sound Emotion Studio"
         },
         "coverUrl": "/media/covers/neon-rain.webp",
         "audioUrl": "/media/audio/neon-rain.mp3",
@@ -290,7 +290,7 @@ JSON 请求：
     "subtitle": null,
     "artist": {
       "id": "art_001",
-      "name": "SoundField Studio"
+      "name": "Sound Emotion Studio"
     },
     "coverUrl": "/media/covers/neon-rain.webp",
     "audioUrl": "/media/audio/neon-rain.mp3",
@@ -310,7 +310,7 @@ JSON 请求：
     "credits": [
       {
         "role": "Composer",
-        "name": "SoundField Studio"
+        "name": "Sound Emotion Studio"
       }
     ],
     "releaseDate": "2026-12-27",

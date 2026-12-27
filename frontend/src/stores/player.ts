@@ -1,0 +1,243 @@
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import { tracks } from '../data/tracks'
+import type { Track } from '../types/music'
+
+export function formatTime(value: number) {
+  if (!Number.isFinite(value) || value < 0) return '0:00'
+  const minutes = Math.floor(value / 60)
+  const seconds = Math.floor(value % 60).toString().padStart(2, '0')
+  return `${minutes}:${seconds}`
+}
+
+export const usePlayerStore = defineStore('player', () => {
+  const audio = new Audio()
+  audio.preload = 'metadata'
+
+  const currentIndex = ref(0)
+  const currentTrack = computed<Track>(() => tracks[currentIndex.value] ?? tracks[0]!)
+  const isPlaying = ref(false)
+  const isLoading = ref(false)
+  const currentTime = ref(0)
+  const duration = ref(0)
+  const volume = ref(0.78)
+  const error = ref('')
+  const progress = computed(() => (duration.value > 0 ? currentTime.value / duration.value : 0))
+  const audioLevel = ref(0)
+
+  let audioContext: AudioContext | null = null
+  let sourceNode: MediaElementAudioSourceNode | null = null
+  let analyserNode: AnalyserNode | null = null
+  let energyFrame = 0
+  let lastEnergyUpdate = 0
+  let energyData: Uint8Array<ArrayBuffer> | null = null
+
+  audio.volume = volume.value
+  audio.src = currentTrack.value.audioUrl
+
+  function updateMediaSession() {
+    if (!('mediaSession' in navigator)) return
+    const track = currentTrack.value
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: track.title,
+      artist: track.artist,
+      album: track.album,
+      artwork: [{ src: new URL(track.coverUrl, window.location.origin).href, sizes: '1200x1200', type: 'image/jpeg' }],
+    })
+    navigator.mediaSession.setActionHandler('play', () => void play())
+    navigator.mediaSession.setActionHandler('pause', pause)
+    navigator.mediaSession.setActionHandler('previoustrack', () => previous(isPlaying.value))
+    navigator.mediaSession.setActionHandler('nexttrack', () => next(isPlaying.value))
+  }
+
+  async function prepareAnalyser() {
+    if (audioContext) {
+      if (audioContext.state === 'suspended') await audioContext.resume()
+      return
+    }
+    const AudioContextClass = window.AudioContext
+    audioContext = new AudioContextClass()
+    sourceNode = audioContext.createMediaElementSource(audio)
+    analyserNode = audioContext.createAnalyser()
+    analyserNode.fftSize = 256
+    analyserNode.smoothingTimeConstant = 0.82
+    sourceNode.connect(analyserNode)
+    analyserNode.connect(audioContext.destination)
+  }
+
+  function stopEnergyLoop() {
+    cancelAnimationFrame(energyFrame)
+    energyFrame = 0
+    audioLevel.value = 0
+  }
+
+  function updateEnergy(time: number) {
+    if (!isPlaying.value) {
+      stopEnergyLoop()
+      return
+    }
+    energyFrame = requestAnimationFrame(updateEnergy)
+    if (time - lastEnergyUpdate < 1000 / 30) return
+    lastEnergyUpdate = time
+
+    if (!analyserNode) return
+    if (!energyData || energyData.length !== analyserNode.frequencyBinCount) {
+      energyData = new Uint8Array(new ArrayBuffer(analyserNode.frequencyBinCount))
+    }
+    analyserNode.getByteFrequencyData(energyData)
+
+    const sampleCount = Math.min(72, energyData.length)
+    let weightedSum = 0
+    let totalWeight = 0
+    for (let index = 0; index < sampleCount; index += 1) {
+      const weight = 1 - (index / sampleCount) * 0.35
+      weightedSum += (energyData[index]! / 255) * weight
+      totalWeight += weight
+    }
+    const average = totalWeight > 0 ? weightedSum / totalWeight : 0
+    const target = Math.min(1, Math.max(0, (average - 0.025) * 2.1))
+    audioLevel.value += (target - audioLevel.value) * 0.22
+  }
+
+  function startEnergyLoop() {
+    if (energyFrame) return
+    lastEnergyUpdate = 0
+    energyFrame = requestAnimationFrame(updateEnergy)
+  }
+
+  async function play() {
+    error.value = ''
+    isLoading.value = true
+    try {
+      await prepareAnalyser()
+      await audio.play()
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : '音频暂时无法播放'
+      isPlaying.value = false
+    } finally {
+      isLoading.value = false
+    }
+  }
+
+  function pause() {
+    audio.pause()
+  }
+
+  function toggle() {
+    if (isPlaying.value) pause()
+    else void play()
+  }
+
+  function loadTrack(index: number, autoplay = false) {
+    const normalized = (index + tracks.length) % tracks.length
+    currentIndex.value = normalized
+    currentTime.value = 0
+    duration.value = 0
+    error.value = ''
+    audio.src = currentTrack.value.audioUrl
+    audio.load()
+    updateMediaSession()
+    if (autoplay) void play()
+  }
+
+  function playTrack(track: Track) {
+    const index = tracks.findIndex((item) => item.id === track.id)
+    if (index < 0) return
+    if (index === currentIndex.value) toggle()
+    else loadTrack(index, true)
+  }
+
+  function selectTrack(track: Track) {
+    const index = tracks.findIndex((item) => item.id === track.id)
+    if (index >= 0 && index !== currentIndex.value) loadTrack(index, false)
+  }
+
+  function next(autoplay = isPlaying.value) {
+    loadTrack(currentIndex.value + 1, autoplay)
+  }
+
+  function previous(autoplay = isPlaying.value) {
+    if (currentTime.value > 4) {
+      audio.currentTime = 0
+      return
+    }
+    loadTrack(currentIndex.value - 1, autoplay)
+  }
+
+  function seek(ratio: number) {
+    if (!Number.isFinite(audio.duration)) return
+    audio.currentTime = Math.min(1, Math.max(0, ratio)) * audio.duration
+  }
+
+  function setVolume(value: number) {
+    volume.value = Math.min(1, Math.max(0, value))
+    audio.volume = volume.value
+    audio.muted = volume.value === 0
+  }
+
+  function toggleMute() {
+    if (volume.value > 0) {
+      setVolume(0)
+    } else {
+      setVolume(0.7)
+    }
+  }
+
+  audio.addEventListener('play', () => {
+    isPlaying.value = true
+    error.value = ''
+    startEnergyLoop()
+  })
+  audio.addEventListener('pause', () => {
+    isPlaying.value = false
+    stopEnergyLoop()
+  })
+  audio.addEventListener('waiting', () => {
+    isLoading.value = true
+  })
+  audio.addEventListener('canplay', () => {
+    isLoading.value = false
+  })
+  audio.addEventListener('loadedmetadata', () => {
+    duration.value = audio.duration
+  })
+  audio.addEventListener('durationchange', () => {
+    duration.value = Number.isFinite(audio.duration) ? audio.duration : 0
+  })
+  audio.addEventListener('timeupdate', () => {
+    currentTime.value = audio.currentTime
+  })
+  audio.addEventListener('ended', () => next(true))
+  audio.addEventListener('error', () => {
+    isLoading.value = false
+    isPlaying.value = false
+    stopEnergyLoop()
+    error.value = '音频加载失败，请检查本地文件'
+  })
+
+  updateMediaSession()
+
+  return {
+    currentTrack,
+    currentIndex,
+    isPlaying,
+    isLoading,
+    currentTime,
+    duration,
+    volume,
+    error,
+    progress,
+    audioLevel,
+    play,
+    pause,
+    toggle,
+    playTrack,
+    selectTrack,
+    next,
+    previous,
+    seek,
+    setVolume,
+    toggleMute,
+    getAnalyser: () => analyserNode,
+  }
+})

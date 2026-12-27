@@ -1,88 +1,94 @@
-# SoundField · 在线音乐展示网站
+# Sound Emotion · 声绪
 
-SoundField（暂定名，中文“声场”）是一个以 **沉浸式封面展示、音乐发现与在线试听** 为核心的网站项目。
+Sound Emotion 是一个以十首本地音乐为内容的在线音乐展示网站，包含完整播放、3D 封面轮播、歌曲详情、音乐与情绪视觉散文及科普，以及登录评论演示。中文项目名为“声绪”，界面字标保持英文小写 `sound emotion`，不额外突出中文。
 
-项目采用 Java / Spring Boot 后端方向。当前处于产品与美术规划阶段，**尚未开始业务编码，也未初始化应用工程**。
+美术方向为 **内在风景 · Inner Landscape**：以音乐与情绪为核心，融合石墨色空间、画廊级留白、抽象绘画、自然材质、精确网格与克制的动态效果。
 
-## 当前方向
+## 仓库结构
 
-- 项目不是大型曲库平台，而是 **约 10 首作品组成的策展式音乐展厅**。
-- 每首作品包含高清封面、完整试听、创作说明、风格标签与独立详情地址。
-- 中央 3D 封面轮播，保留空间纵深但弱化夸张旋转。
-- 画廊级留白、大标题和统一专辑网格。
-- 悬浮磨砂播放器，支持跨页面持续播放。
-- 邮箱注册登录、作品评论、本人评论删除和管理员评论治理。
-- 后续增加全屏沉浸播放、真实音频可视化与波形进度。
-- 不做上传、关注、私信、复杂歌单、推荐算法、支付和虚假播放统计。
+```text
+Online_Music_Web/
+├─ frontend/                 # 独立 Vue 前端工程
+│  ├─ music/                 # 10 首 MP3 与 10 张封面
+│  ├─ src/                   # Vue、TypeScript、样式与播放逻辑
+│  ├─ README.md              # 前端启动和工程说明
+│  ├─ package.json
+│  └─ vite.config.ts
+├─ backend/                  # 独立 Java 后端目录
+│  ├─ API_REFERENCE.md       # 可见的完整接口文档
+│  └─ README.md              # JDK 17、认证约定与实施顺序
+├─ docs/                     # 共享产品、美术、素材与验收资料
+├─ .gitignore
+└─ README.md
+```
 
-## 美术风格
+**当前状态：前端可运行，后端只有文档，尚未初始化 Java 源码。**
 
-**静奢声场 · Quiet Luxury Soundstage**
+## 启动前端
 
-> 苹果官网级的产品质感 + Apple Music 式的音乐浏览体验。
+环境要求：Node.js 22.12 或更高版本，npm 10 或兼容版本。
 
-视觉公式：**石墨色空间 + 画廊级留白 + 高分辨率音乐影像 + 精确网格 + 少量磨砂浮层 + 克制空间动效。**
+在仓库根目录执行：
 
-这里的“苹果感”不是简单使用黑底、圆角和毛玻璃，而是单一视觉焦点、清晰信息层级、高质量素材与统一细节。项目保持独立品牌，不复制苹果官方标识和素材。
+```powershell
+Set-Location frontend
+npm install
+npm run dev
+```
 
-完整规范见：[美术风格定调](docs/ART_DIRECTION.md)。
+预览地址：`http://127.0.0.1:5173`。
 
-## 效果参考
+在 `frontend` 目录执行类型检查与生产构建：
 
-### 空间轮播参考
+```powershell
+npm run typecheck
+npm run build
+```
 
-![首页空间轮播参考](docs/images/reference-home.png)
+生产文件生成在 `frontend/dist/`。更完整的说明见 [frontend/README.md](frontend/README.md)。
 
-用于分析中央封面、侧卡纵深和音乐播放路径。
+## 已实现体验
 
-### Apple Music 质感参考
+- 点击、方向键和手机滑动控制 3D 封面轮播。
+- 真实 MP3 播放、进度、音量、静音、切歌与自动连播。
+- 跨路由连续播放和 Media Session 系统媒体信息。
+- Web Audio Analyser 驱动的真实频谱和音频强度。
+- 封面光晕、播放器氛围光与播放指示随真实声音变化，暂停后回落。
+- 全屏沉浸播放、歌曲情绪标签和 Canvas 频谱。
+- 歌曲搜索、风格筛选、详情与相关推荐。
+- 音乐期待、自传体记忆、音乐战栗等科普内容。
+- 本地演示登录、评论发布与本人评论删除。
+- 桌面与手机布局，以及 `prefers-reduced-motion` 降级。
 
-![Apple Music 风格参考](docs/images/reference-apple-music.png)
+登录和评论目前不发送网络请求，只保存在当前浏览器中，不是真实账户系统。
 
-用于分析深色内容布局、专辑陈列、信息层级和播放器形态。参考图不直接作为正式网站素材。
+## 后端
 
-## 技术方向
+后端计划使用 **JDK 17 + Spring Boot 3.x + Maven**，认证采用服务端 Session、HttpOnly Cookie 与 CSRF 防护。
 
-以下为文档规划，当前尚未创建应用代码：
+- [后端 README](backend/README.md)：当前状态、技术约束、实施顺序与安全底线。
+- [接口文档 v1](backend/API_REFERENCE.md)：首页、歌曲、认证、评论、错误码与静态媒体约定。
 
-| 项目 | 暂定方案 |
-| --- | --- |
-| Java | JDK 17 |
-| 后端 | Spring Boot 3.x |
-| 构建 | Maven |
-| 前端 | Vue 3 + TypeScript + Vite |
-| 状态与路由 | Pinia + Vue Router |
-| 样式 | SCSS / 原生 CSS + CSS Variables |
-| 动效 | CSS 3D Transform，GSAP 按需使用 |
-| 播放 | 浏览器原生 Audio 能力 |
-| 数据 | 前期演示数据，后续按需接入 JPA 与 MySQL |
-| 架构 | Java 后端与 Vue 前端协作的单体业务，暂不引入微服务 |
+当前不能在 `backend/` 中运行 Maven 或 Spring Boot，因为应用工程尚未创建。
 
-## 文档导航
+## 共享文档
 
-- [功能规划](docs/FEATURE_PLAN.md)：10 首作品展陈、播放、登录评论、炫技功能与首版边界。
-- [接口文档 v1](docs/API_REFERENCE.md)：首页、作品、Session 认证、评论分页与安全约定。
-- [项目实施计划](docs/PROJECT_PLAN.md)：产品定位、核心场景、技术边界、阶段安排与验收标准。
-- [美术风格定调](docs/ART_DIRECTION.md)：苹果式质感、色彩、字体、构图、封面、动效与播放器规范。
-- [空间轮播参考图](docs/images/reference-home.png)。
-- [Apple Music 参考图](docs/images/reference-apple-music.png)。
+- [项目实施计划](docs/PROJECT_PLAN.md)
+- [美术风格定调](docs/ART_DIRECTION.md)
+- [功能规划](docs/FEATURE_PLAN.md)
+- [音乐封面清单与来源](docs/COVER_SOURCES.md)
+- [第一张空间轮播参考](docs/images/reference-home.png)
+- [第二张 Apple Music 参考](docs/images/reference-apple-music.png)
 
-## 当前进度
+## 验收状态
 
-- [x] Git 仓库已存在，使用 `main` 分支。
-- [x] 保存两张效果参考图。
-- [x] 明确 JDK 17 与 Java / Spring Boot 技术方向。
-- [x] 完成初版产品计划。
-- [x] 确定“静奢声场”美术方向。
-- [ ] 确认首页首屏排版草图与轮播比例。
-- [ ] 确认首批演示歌曲与封面素材。
-- [ ] 文档确认后再初始化工程。
+- [x] 前后端目录独立，音乐素材未丢失。
+- [x] Vue 前端第一版与视觉精修完成。
+- [x] 真实播放、跨页面续播与沉浸频谱已验证。
+- [x] 搜索筛选、本地登录与评论演示已验证。
+- [x] 桌面与 390px 手机布局已检查。
+- [x] 后端目录包含 README 与完整接口文档。
+- [ ] Java 后端源码与数据库持久化。
+- [ ] 前后端真实 API 联调与安全测试。
 
-## 下一步
-
-先讨论首页静态视觉原型，不立即写代码。优先确认：
-
-1. 首屏主标题、辅助文案与留白比例。
-2. 中央封面采用 4:5 还是 1:1，以及侧卡可见数量。
-3. 首屏下方的专辑网格与编辑精选内容。
-4. 首批封面的摄影、色彩与授权方向。
+未创建 Git 提交，也未推送远端。
