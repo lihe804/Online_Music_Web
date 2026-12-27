@@ -167,11 +167,13 @@ watch(track, (value) => {
   position: relative;
   min-height: 100vh;
   overflow: hidden;
+  isolation: isolate;
 }
 
 .track-page__atmosphere {
   position: absolute;
   inset: 0 0 auto;
+  z-index: 0;
   height: 920px;
   overflow: hidden;
   pointer-events: none;

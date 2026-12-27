@@ -6,7 +6,7 @@ export const useUiStore = defineStore('ui', () => {
   const authOpen = ref(false)
   const mobileNavOpen = ref(false)
   const immersiveOpen = ref(false)
-  const sidebarCollapsed = ref(localStorage.getItem('sound-emotion-sidebar-collapsed') === 'true')
+  const sidebarCollapsed = ref(localStorage.getItem('sound-emotion-sidebar-collapsed') !== 'false')
   const toastMessage = ref('')
   let toastTimer: ReturnType<typeof setTimeout> | undefined
 

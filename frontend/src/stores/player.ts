@@ -21,6 +21,8 @@ export const usePlayerStore = defineStore('player', () => {
   const currentTime = ref(0)
   const duration = ref(0)
   const volume = ref(0.78)
+  const repeatOne = ref(localStorage.getItem('sound-emotion-repeat-one') === 'true')
+  audio.loop = repeatOne.value
   const error = ref('')
   const progress = computed(() => (duration.value > 0 ? currentTime.value / duration.value : 0))
   const audioLevel = ref(0)
@@ -230,6 +232,12 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
+  function toggleRepeatOne() {
+    repeatOne.value = !repeatOne.value
+    audio.loop = repeatOne.value
+    localStorage.setItem('sound-emotion-repeat-one', String(repeatOne.value))
+  }
+
   audio.addEventListener('play', () => {
     if (trackSwitchTimer !== null) {
       audio.pause()
@@ -259,7 +267,7 @@ export const usePlayerStore = defineStore('player', () => {
     if (trackSwitchTimer === null) currentTime.value = audio.currentTime
   })
   audio.addEventListener('ended', () => {
-    if (trackSwitchTimer === null) next(true)
+    if (trackSwitchTimer === null && !repeatOne.value) next(true)
   })
   audio.addEventListener('error', () => {
     if (trackSwitchTimer !== null) return
@@ -279,6 +287,7 @@ export const usePlayerStore = defineStore('player', () => {
     currentTime,
     duration,
     volume,
+    repeatOne,
     error,
     progress,
     audioLevel,
@@ -292,6 +301,7 @@ export const usePlayerStore = defineStore('player', () => {
     seek,
     setVolume,
     toggleMute,
+    toggleRepeatOne,
     getAnalyser: () => analyserNode,
   }
 })

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from 'vue'
-import { Pause, Play, SkipBack, SkipForward, X } from '@lucide/vue'
+import { Pause, Play, Repeat1, SkipBack, SkipForward, X } from '@lucide/vue'
 import { formatTime, usePlayerStore } from '../../stores/player'
 import { useUiStore } from '../../stores/ui'
 
@@ -118,6 +118,16 @@ onBeforeUnmount(() => cancelAnimationFrame(animationFrame))
             <span>{{ formatTime(player.duration) }}</span>
           </div>
           <div class="immersive-player__buttons">
+            <button
+              class="icon-button"
+              :class="{ 'is-repeat-active': player.repeatOne }"
+              :aria-label="player.repeatOne ? '关闭单曲循环' : '开启单曲循环'"
+              :aria-pressed="player.repeatOne"
+              title="单曲循环"
+              @click="player.toggleRepeatOne()"
+            >
+              <Repeat1 :size="20" />
+            </button>
             <button class="icon-button" aria-label="上一首" @click="player.previous()"><SkipBack :size="22" fill="currentColor" /></button>
             <button class="immersive-player__play" :aria-label="player.isPlaying ? '暂停' : '播放'" @click="player.toggle()">
               <Pause v-if="player.isPlaying" :size="25" fill="currentColor" />
@@ -301,6 +311,11 @@ onBeforeUnmount(() => cancelAnimationFrame(animationFrame))
 
 .immersive-player__buttons .icon-button {
   color: white;
+}
+
+.immersive-player__buttons .icon-button.is-repeat-active {
+  color: var(--track-accent);
+  background: rgb(255 255 255 / 12%);
 }
 
 .immersive-player__play {

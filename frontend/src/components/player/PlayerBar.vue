@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, type CSSProperties } from 'vue'
 import { RouterLink } from 'vue-router'
-import { Maximize2, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from '@lucide/vue'
+import { Maximize2, Pause, Play, Repeat1, SkipBack, SkipForward, Volume2, VolumeX } from '@lucide/vue'
 import { formatTime, usePlayerStore } from '../../stores/player'
 import { useUiStore } from '../../stores/ui'
 
@@ -57,6 +57,16 @@ function handleVolume(event: Event) {
             <Play v-else :size="19" fill="currentColor" />
           </button>
           <button class="icon-button transport__skip" aria-label="下一首" @click="player.next()"><SkipForward :size="17" fill="currentColor" /></button>
+          <button
+            class="icon-button transport__repeat"
+            :class="{ 'is-active': player.repeatOne }"
+            :aria-label="player.repeatOne ? '关闭单曲循环' : '开启单曲循环'"
+            :aria-pressed="player.repeatOne"
+            :title="player.repeatOne ? '单曲循环已开启' : '开启单曲循环'"
+            @click="player.toggleRepeatOne()"
+          >
+            <Repeat1 :size="16" />
+          </button>
         </div>
         <div class="timeline">
           <span>{{ formatTime(player.currentTime) }}</span>
@@ -234,6 +244,16 @@ function handleVolume(event: Event) {
   height: 28px;
 }
 
+.transport__repeat {
+  color: var(--text-muted);
+  border-radius: var(--radius-md);
+}
+
+.transport__repeat.is-active {
+  color: var(--track-accent);
+  background: rgb(255 255 255 / 8%);
+}
+
 .transport__play {
   display: grid;
   place-items: center;
@@ -397,6 +417,10 @@ function handleVolume(event: Event) {
   .transport__buttons .icon-button {
     width: 36px;
     height: 40px;
+  }
+
+  .transport__repeat {
+    display: inline-grid;
   }
 
   .transport__play {
