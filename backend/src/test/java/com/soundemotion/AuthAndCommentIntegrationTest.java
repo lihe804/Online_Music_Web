@@ -2,9 +2,9 @@ package com.soundemotion;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.soundemotion.user.UserEntity;
-import com.soundemotion.user.UserRepository;
-import com.soundemotion.user.UserRole;
+import com.soundemotion.model.entity.UserDO;
+import com.soundemotion.dao.UserMapper;
+import com.soundemotion.model.enums.UserRoleEnum;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -39,7 +39,7 @@ class AuthAndCommentIntegrationTest {
     ObjectMapper objectMapper;
 
     @Autowired
-    UserRepository userRepository;
+    UserMapper userMapper;
 
     @Autowired
     PasswordEncoder passwordEncoder;
@@ -76,7 +76,7 @@ class AuthAndCommentIntegrationTest {
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.displayName").value("夜航听众"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.role").value("USER"));
 
-        UserEntity stored = userRepository.findByEmail(email).orElseThrow();
+        UserDO stored = userMapper.findByEmail(email).orElseThrow();
         assertThat(stored.getPasswordHash()).startsWith("$2").isNotEqualTo("password123");
 
         client.send(get("/api/v1/auth/me"))
@@ -167,8 +167,8 @@ class AuthAndCommentIntegrationTest {
                 .andExpect(status().isUnauthorized());
 
         String adminEmail = uniqueEmail();
-        userRepository.save(new UserEntity("usr_test_admin_" + UUID.randomUUID().toString().substring(0, 6),
-                adminEmail, "策展管理员", passwordEncoder.encode("adminpass123"), UserRole.ADMIN, Instant.now()));
+        userMapper.insert(new UserDO("usr_test_admin_" + UUID.randomUUID().toString().substring(0, 6),
+                adminEmail, "策展管理员", passwordEncoder.encode("adminpass123"), UserRoleEnum.ADMIN, Instant.now()));
         MockClient admin = MockClient.open(mockMvc);
         admin.send(post("/api/v1/auth/login")
                         .contentType("application/json").content(loginJson(adminEmail, "adminpass123")))

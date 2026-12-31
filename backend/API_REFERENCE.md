@@ -4,7 +4,7 @@
 > 内容规模：约 10 首人工策划作品  
 > 认证方式：服务端 Session + Cookie  
 > 数据格式：JSON；请求与响应默认使用 UTF-8  
-> 文档状态：已实现并完成前后端联调（Spring Boot 3.5.9 + Spring Security + JPA）
+> 文档状态：已实现并完成前后端联调（Spring Boot 3.5.9 + Spring Security + MyBatis）
 
 ## 1. 设计原则
 

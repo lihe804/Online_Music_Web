@@ -21,7 +21,7 @@ Sound Emotion（中文项目名“声绪”）的 Java 后端服务。接口契�
 | 运行环境 | JDK 17 |
 | 框架 | Spring Boot 3.5.9、Spring Web、Spring Validation |
 | 构建 | Maven 3.9+ |
-| 持久化 | Spring Data JPA + Hibernate；默认 H2 文件库，支持 MySQL 8 profile |
+| 持久化 | MyBatis（mybatis-spring-boot-starter 3.0.5，SQL 统一写在 `src/main/resources/mapper/*.xml`）+ HikariCP + MySQL 8 驱动；测试用内存 H2（`MODE=MySQL`） |
 | 认证 | Spring Security + 服务端 HttpSession + BCrypt（cost=12） |
 | Cookie | `SOUND_EMOTION_SESSION`（HttpOnly、SameSite=Lax、默认 7 天）；`XSRF-TOKEN`（非 HttpOnly、SameSite=Lax） |
 | CSRF / Origin | Cookie CSRF + `X-XSRF-TOKEN` 请求头 + Origin/Referer 白名单校验 |
@@ -38,20 +38,32 @@ backend/
 └─ src/
    ├─ main/
    │  ├─ java/com/soundemotion/
-   │  │  ├─ common/       # 响应信封、业务异常、requestId、全局异常处理
-   │  │  ├─ config/       # Security、媒体静态映射、作品与管理员初始化
-   │  │  ├─ security/     # 请求守卫（Origin/请求体大小）、CSRF Cookie、限流
-   │  │  ├─ track/        # 作品实体、种子数据、DTO 与接口
-   │  │  ├─ user/         # 用户实体、认证服务、会话与接口
-   │  │  └─ comment/      # 评论游标编解码、实体与接口
+   │  │  ├─ SoundEmotionApplication.java  # 启动类（@SpringBootApplication + @MapperScan("com.soundemotion.dao")）
+   │  │  ├─ controller/     # Web 控制层：AuthController / TrackController / CommentController / OssMediaController（@RestController）
+   │  │  ├─ service/        # Service 接口层：AuthService / TrackService / CommentService / RateLimitService（面向接口编程）
+   │  │  │  └─ impl/        # Service 实现层：XxxServiceImpl（接口不加 I 前缀，实现类以 Impl 结尾）
+   │  │  ├─ dao/            # MyBatis 持久层接口：UserMapper / TrackMapper / CommentMapper（@Mapper，与 XML 一一对应）
+   │  │  ├─ model/          # 数据模型层（阿里 DO / DTO / VO / Enum 命名规约）
+   │  │  │  ├─ entity/      # 数据库映射 DO：UserDO / TrackDO / CommentDO（包名 entity，因 do 是 Java 关键字）
+   │  │  │  ├─ dto/         # 入参 DTO：LoginDTO / RegisterDTO / CommentCreateDTO / CommentRowDTO（联表查询行）
+   │  │  │  ├─ vo/          # 出参 VO：UserVO / TrackSummaryVO / TrackDetailVO / CommentVO / TrackLyricVO 等（独立文件）
+   │  │  │  └─ enums/       # 枚举：UserRoleEnum（Enum 后缀）
+   │  │  ├─ converter/      # DO 与 VO 对象转换器：TrackConverter
+   │  │  ├─ config/         # 配置层：SecurityConfig / WebConfig / MediaOssConfig / *Properties / CatalogContent
+   │  │  ├─ runner/         # 启动初始化：CatalogDataInitializer（CommandLineRunner，幂等同步种子与歌词）
+   │  │  ├─ filter/         # Servlet 过滤器：RequestIdFilter / ApiRequestGuardFilter / CsrfCookieFilter / RateLimitFilter
+   │  │  ├─ security/       # Spring Security 身份主体：AppUserPrincipal
+   │  │  ├─ common/         # 通用层：exception/（ApiException、GlobalExceptionHandler、ApiErrorWriter）、result/（响应信封）
+   │  │  ├─ util/           # 工具类（包名单数）：LrcParser / CursorCodec / MediaSupport
+   │  │  ├─ media/          # 媒体同步组件：OssMediaSync（启动时把本地 MP3/封面上传同步至 OSS）
+   │  │  └─ mybatis/typehandler/ # MyBatis 自定义 TypeHandler（时间 UTC、JSON 列表与署名序列化）
    │  └─ resources/
-   │     ├─ application.yml
-   │     ├─ application-mysql.yml
-   │     ├─ seed/tracks.json  # 10 首作品文案、标签、instrumental 标记、真实 MP3 时长与 120 点波形
-   │     └─ seed/lyrics/      # 人声歌曲 LRC 原词与中文翻译种子（纯音乐不建文件）
+   │     ├─ application.yml / application-mysql.yml
+   │     ├─ schema.sql      # 幂等建表 DDL（CREATE TABLE IF NOT EXISTS，启动时不丢已有数据）
+   │     ├─ mapper/         # MyBatis XML SQL 映射文件：UserMapper.xml / TrackMapper.xml / CommentMapper.xml
+   │     └─ seed/           # tracks.json 与 seed/lyrics/*.lrc 种子资源（只用于启动同步入库）
    └─ test/              # 13 个测试（含认证/评论/曲目/歌词集成测试、LRC 解析与 OSS 控制器单测、限流测试）
 ```
-
 ## 快速启动（本机默认 MySQL + OSS）
 
 本机默认激活 `mysql,local` 两个 profile（见 `application.yml` 的 `spring.profiles.default`）：
@@ -116,7 +128,7 @@ npm run dev
 - 也可以不改文件，直接用环境变量临时覆盖（环境变量优先级高于配置文件）：`$env:DB_PASSWORD = "..."`；
 - 若在别的机器部署且没有 `backend/config/application-local.yml`，用环境变量 `DB_PASSWORD` + `SPRING_PROFILES_DEFAULT=mysql`（或在 `SPRING_PROFILES_ACTIVE=mysql` 下覆盖数据源参数）启动，避免 `local` profile 去找 `application-local.yml`。
 
-默认 `ddl-auto=update` 便于快速迭代；`CatalogDataInitializer` 会用 `DatabaseMetaData` 幂等补齐 `tracks` 表新增列。正式上线可将 `JPA_DDL_AUTO=validate` 并引入 Flyway 管理迁移。
+本项目持久层为 **MyBatis**，不依赖 JPA/Hibernate 的自动建表：启动时 Spring `spring.sql.init` 执行 `classpath:schema.sql`（全部为 `CREATE TABLE IF NOT EXISTS`，幂等安全、不会清空或覆盖已有表数据），随后 `CatalogDataInitializer` 用 `DatabaseMetaData` 幂等补齐 `tracks` 表新增列并通过 `dao` 包的 Mapper 同步种子元数据与歌词（保留已有 `comment_count`）。后续如需新增列或变更字段类型，直接在 `schema.sql` 维护新库 DDL，并在 `CatalogDataInitializer` 中登记旧库补列语句；正式上线多环境部署建议再引入 Flyway 管理版本化迁移。
 
 ## 媒体存储（本地目录 / 阿里云 OSS）
 
@@ -173,7 +185,7 @@ mvn spring-boot:run
 - 滚动策略：单文件最大 10 MB、最多保留 7 天、总大小上限 100 MB。
 - 日志字符集固定为 UTF-8，格式：`时间 级别 [requestId] 类名 - 消息`；业务异常响应中的 `requestId` 与 `X-Request-Id` 响应头一致，可据此在日志文件中检索单次请求。
 - 注意：Spring Boot 会先打印 `Started SoundEmotionApplication` 并开放端口，随后才同步执行 `CommandLineRunner`；首次上传 OSS 媒体期间 `/api/v1/tracks` 已可访问，OSS 同步完成后媒体文件才全部就绪。
-- 说明：默认 H2 URL 带 `DATABASE_TO_UPPER=false`，Hibernate `ddl-auto=update` 在已有库启动时可能打印数条 `Table/Index ... already exists` 的 `WARN` 堆栈，属于表结构重复检查噪音而非运行错误；启动时的幂等 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` 补丁已保证旧库能正确补齐 `album`、`release_year` 列并完成种子同步。
+- 说明：MyBatis 不会自动生成或修改表结构，启动建表完全由 `schema.sql`（`CREATE TABLE IF NOT EXISTS`）和 `CatalogDataInitializer` 的元数据补列逻辑幂等完成，不会再出现 Hibernate `ddl-auto` 重复建索引的 WARN 噪音。
 
 ## 环境变量一览
 

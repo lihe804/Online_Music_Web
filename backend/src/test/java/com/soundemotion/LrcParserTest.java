@@ -1,6 +1,6 @@
 package com.soundemotion;
 
-import com.soundemotion.track.LrcParser;
+import com.soundemotion.util.LrcParser;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 

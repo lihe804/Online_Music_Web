@@ -1,9 +1,7 @@
+# mysql profile：默认数据源指向 MySQL 8（sound_emotion 库），密码等私密信息由私有配置文件或环境变量注入
 spring:
   datasource:
     url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/sound_emotion?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true}
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
-  jpa:
-    hibernate:
-      ddl-auto: ${JPA_DDL_AUTO:update}

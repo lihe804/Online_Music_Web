@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 用户表 SQL 映射：namespace 必须等于 UserRepository 接口的全限定类名 -->
+<mapper namespace="com.soundemotion.dao.UserMapper">
+
+    <!-- 结果映射：把 app_users 表的 snake_case 列映射到 UserEntity 属性 -->
+    <resultMap id="UserResultMap" type="com.soundemotion.model.entity.UserDO">
+        <id property="id" column="id"/>
+        <result property="email" column="email"/>
+        <result property="displayName" column="display_name"/>
+        <result property="passwordHash" column="password_hash"/>
+        <result property="avatarUrl" column="avatar_url"/>
+        <!-- user_role 由 MyBatis 内置 EnumTypeHandler 按枚举 name() 写入/读取（对应 USER / ADMIN） -->
+        <result property="role" column="user_role" javaType="com.soundemotion.model.enums.UserRoleEnum"/>
+        <result property="createdAt" column="created_at"
+                typeHandler="com.soundemotion.mybatis.typehandler.InstantUtcTypeHandler"/>
+    </resultMap>
+
+    <!-- 公共查询列片段，避免多处 SELECT 字段列表重复 -->
+    <sql id="UserColumns">
+        id, email, display_name, password_hash, avatar_url, user_role, created_at
+    </sql>
+
+    <!-- 按主键查询用户 -->
+    <select id="findById" resultMap="UserResultMap">
+        SELECT <include refid="UserColumns"/>
+        FROM app_users
+        WHERE id = #{id,jdbcType=VARCHAR}
+    </select>
+
+    <!-- 按规范化邮箱查询用户 -->
+    <select id="findByEmail" resultMap="UserResultMap">
+        SELECT <include refid="UserColumns"/>
+        FROM app_users
+        WHERE email = #{email,jdbcType=VARCHAR}
+    </select>
+
+    <!-- 判断邮箱是否存在：SELECT EXISTS 在 MySQL 与 H2 中均返回 1/0（布尔兼容） -->
+    <select id="existsByEmail" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM app_users WHERE email = #{email,jdbcType=VARCHAR})
+    </select>
+
+    <!-- 插入新用户：role 存枚举名称字符串；createdAt 由 InstantUtcTypeHandler 按 UTC 写入 -->
+    <insert id="insert">
+        INSERT INTO app_users
+            (id, email, display_name, password_hash, avatar_url, user_role, created_at)
+        VALUES
+            (#{id,jdbcType=VARCHAR},
+             #{email,jdbcType=VARCHAR},
+             #{displayName,jdbcType=VARCHAR},
+             #{passwordHash,jdbcType=VARCHAR},
+             #{avatarUrl,jdbcType=VARCHAR},
+             #{role,jdbcType=VARCHAR},
+             #{createdAt, typeHandler=com.soundemotion.mybatis.typehandler.InstantUtcTypeHandler})
+    </insert>
+
+</mapper>

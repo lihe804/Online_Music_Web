@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 评论表 SQL 映射：namespace 对应 com.soundemotion.dao.CommentMapper -->
+<mapper namespace="com.soundemotion.dao.CommentMapper">
+
+    <!-- 评论单表结果映射（对应 comments 行） -->
+    <resultMap id="CommentResultMap" type="com.soundemotion.model.entity.CommentDO">
+        <id property="id" column="id"/>
+        <result property="trackId" column="track_id"/>
+        <result property="authorId" column="author_id"/>
+        <result property="content" column="content"/>
+        <result property="createdAt" column="created_at"
+                typeHandler="com.soundemotion.mybatis.typehandler.InstantUtcTypeHandler"/>
+    </resultMap>
+
+    <!-- 评论 + 作者联表结果映射（INNER JOIN app_users 一次查出展示所需字段） -->
+    <resultMap id="CommentRowResultMap" type="com.soundemotion.model.dto.CommentRowDTO">
+        <id property="id" column="id"/>
+        <result property="trackId" column="track_id"/>
+        <result property="authorId" column="author_id"/>
+        <result property="content" column="content"/>
+        <result property="createdAt" column="created_at"
+                typeHandler="com.soundemotion.mybatis.typehandler.InstantUtcTypeHandler"/>
+        <result property="authorDisplayName" column="author_display_name"/>
+        <result property="authorAvatarUrl" column="author_avatar_url"/>
+    </resultMap>
+
+    <!-- 联表公共查询片段：别名 c 为评论表、u 为用户表，避免列名歧义 -->
+    <sql id="CommentJoinSelect">
+        SELECT c.id, c.track_id, c.author_id, c.content, c.created_at,
+               u.display_name AS author_display_name, u.avatar_url AS author_avatar_url
+        FROM comments c
+        INNER JOIN app_users u ON u.id = c.author_id
+    </sql>
+
+    <!-- 按主键查询单条评论 -->
+    <select id="findById" resultMap="CommentResultMap">
+        SELECT id, track_id, author_id, content, created_at
+        FROM comments
+        WHERE id = #{id,jdbcType=VARCHAR}
+    </select>
+
+    <!-- 查询第一页评论：按 created_at DESC, id DESC 排序，取 limit 条 -->
+    <select id="findFirstPage" resultMap="CommentRowResultMap">
+        <include refid="CommentJoinSelect"/>
+        WHERE c.track_id = #{trackId,jdbcType=VARCHAR}
+        ORDER BY c.created_at DESC, c.id DESC
+        LIMIT #{limit,jdbcType=INTEGER}
+    </select>
+
+    <!-- 游标分页查询下一页：时间更早的记录，或时间相同但 ID 排在后面的记录 -->
+    <select id="findAfterCursor" resultMap="CommentRowResultMap">
+        <include refid="CommentJoinSelect"/>
+        WHERE c.track_id = #{trackId,jdbcType=VARCHAR}
+          AND (
+              c.created_at &lt; #{createdAt, typeHandler=com.soundemotion.mybatis.typehandler.InstantUtcTypeHandler}
+              OR (c.created_at = #{createdAt, typeHandler=com.soundemotion.mybatis.typehandler.InstantUtcTypeHandler}
+                  AND c.id &lt; #{lastId,jdbcType=VARCHAR})
+          )
+        ORDER BY c.created_at DESC, c.id DESC
+        LIMIT #{limit,jdbcType=INTEGER}
+    </select>
+
+    <!-- 插入新评论记录 -->
+    <insert id="insert">
+        INSERT INTO comments (id, track_id, author_id, content, created_at)
+        VALUES (
+            #{id,jdbcType=VARCHAR},
+            #{trackId,jdbcType=VARCHAR},
+            #{authorId,jdbcType=VARCHAR},
+            #{content,jdbcType=VARCHAR},
+            #{createdAt, typeHandler=com.soundemotion.mybatis.typehandler.InstantUtcTypeHandler}
+        )
+    </insert>
+
+    <!-- 按主键删除评论 -->
+    <delete id="deleteById">
+        DELETE FROM comments WHERE id = #{id,jdbcType=VARCHAR}
+    </delete>
+
+</mapper>

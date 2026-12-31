@@ -125,7 +125,7 @@ Apple Music 质感参考：`docs/images/reference-apple-music.png`
 | 样式 | SCSS / 原生 CSS + CSS Variables | 精确实现设计 Token、网格与响应式 |
 | 空间动效 | CSS 3D Transform，GSAP 按需使用 | 轮播纵深、切换和少量细节动效 |
 | 音频播放 | 浏览器原生 Audio 能力 | 播放、进度、音量与媒体事件 |
-| 数据访问 | Spring Data JPA（进入曲库阶段后） | 歌曲、专辑和音乐人数据访问 |
+| 数据访问 | MyBatis（mybatis-spring-boot-starter + XML Mapper） | 用户、歌曲和评论数据访问（`dao` 包 Mapper 接口 + `resources/mapper` XML） |
 | 数据库 | 前期演示数据，后期 MySQL | 从静态展示平滑过渡到持久化 |
 | 测试 | JUnit、Spring Boot Test 与前端交互测试 | 后端业务和主要用户路径验证 |
 

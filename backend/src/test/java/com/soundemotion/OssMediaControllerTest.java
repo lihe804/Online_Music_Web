@@ -5,9 +5,9 @@ import com.aliyun.oss.OSSException;
 import com.aliyun.oss.model.GetObjectRequest;
 import com.aliyun.oss.model.OSSObject;
 import com.aliyun.oss.model.ObjectMetadata;
-import com.soundemotion.common.GlobalExceptionHandler;
+import com.soundemotion.common.exception.GlobalExceptionHandler;
 import com.soundemotion.config.MediaProperties;
-import com.soundemotion.media.OssMediaController;
+import com.soundemotion.controller.OssMediaController;
 import java.io.ByteArrayInputStream;
 import org.junit.jupiter.api.Test;
 

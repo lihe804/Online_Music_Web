@@ -20,18 +20,24 @@ spring:
     username: ${DB_USERNAME:sa}
     password: ${DB_PASSWORD:}
     driver-class-name: ${DB_DRIVER:org.h2.Driver}
-  jpa:
-    open-in-view: false
-    hibernate:
-      ddl-auto: ${JPA_DDL_AUTO:update}
-    properties:
-      hibernate:
-        jdbc:
-          time_zone: UTC
+  # 启动时执行 schema.sql 幂等建表（CREATE TABLE IF NOT EXISTS），替代原 JPA ddl-auto
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+      encoding: UTF-8
+      continue-on-error: false
   jackson:
     time-zone: UTC
     serialization:
       write-dates-as-timestamps: false
+
+# MyBatis 配置：XML 映射文件位置、下划线转驼峰与 NULL 参数类型处理
+mybatis:
+  mapper-locations: classpath*:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    jdbc-type-for-null: 'NULL'
 
 app:
   security:

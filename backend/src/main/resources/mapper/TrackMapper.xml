@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 曲目表 SQL 映射：namespace 对应 com.soundemotion.dao.TrackMapper -->
+<mapper namespace="com.soundemotion.dao.TrackMapper">
+
+    <!-- 结果映射：显式声明每个字段对应列名；JSON 列表列与时间列指定专用 TypeHandler -->
+    <resultMap id="TrackResultMap" type="com.soundemotion.model.entity.TrackDO">
+        <id property="id" column="id"/>
+        <result property="slug" column="slug"/>
+        <result property="title" column="title"/>
+        <result property="subtitle" column="subtitle"/>
+        <result property="artistId" column="artist_id"/>
+        <result property="artistName" column="artist_name"/>
+        <result property="album" column="album"/>
+        <result property="releaseYear" column="release_year"/>
+        <result property="instrumental" column="instrumental"/>
+        <result property="lyrics" column="lyrics"/>
+        <result property="lyricTranslation" column="lyric_translation"/>
+        <result property="coverUrl" column="cover_url"/>
+        <result property="audioUrl" column="audio_url"/>
+        <!-- duration_seconds 列名与实体属性 duration 不同，这里显式映射 -->
+        <result property="duration" column="duration_seconds"/>
+        <result property="genres" column="genres_json"
+                typeHandler="com.soundemotion.mybatis.typehandler.StringListJsonTypeHandler"/>
+        <result property="moods" column="moods_json"
+                typeHandler="com.soundemotion.mybatis.typehandler.StringListJsonTypeHandler"/>
+        <result property="featuredOrder" column="featured_order"/>
+        <result property="accentColor" column="accent_color"/>
+        <result property="secondaryColor" column="secondary_color"/>
+        <result property="surfaceColor" column="surface_color"/>
+        <result property="effect" column="effect"/>
+        <result property="commentCount" column="comment_count"/>
+        <result property="description" column="description"/>
+        <result property="statement" column="statement"/>
+        <result property="credits" column="credits_json"
+                typeHandler="com.soundemotion.mybatis.typehandler.CreditListJsonTypeHandler"/>
+        <result property="releaseDate" column="release_date" javaType="java.time.LocalDate"/>
+        <result property="waveformPeaks" column="waveform_peaks_json"
+                typeHandler="com.soundemotion.mybatis.typehandler.DoubleListJsonTypeHandler"/>
+        <result property="publishedAt" column="published_at"
+                typeHandler="com.soundemotion.mybatis.typehandler.InstantUtcTypeHandler"/>
+        <result property="published" column="published"/>
+    </resultMap>
+
+    <!-- 公共查询列片段 -->
+    <sql id="TrackColumns">
+        id, slug, title, subtitle, artist_id, artist_name, album, release_year, instrumental,
+        lyrics, lyric_translation, cover_url, audio_url, duration_seconds, genres_json, moods_json,
+        featured_order, accent_color, secondary_color, surface_color, effect, comment_count,
+        description, statement, credits_json, release_date, waveform_peaks_json, published_at, published
+    </sql>
+
+    <!-- 查询全部已发布曲目，按策展排序值升序 -->
+    <select id="findPublishedOrdered" resultMap="TrackResultMap">
+        SELECT <include refid="TrackColumns"/>
+        FROM tracks
+        WHERE published = TRUE
+        ORDER BY featured_order ASC
+    </select>
+
+    <!-- 统计已发布曲目数量 -->
+    <select id="countPublished" resultType="long">
+        SELECT COUNT(*) FROM tracks WHERE published = TRUE
+    </select>
+
+    <!-- 按 slug 查询已发布曲目 -->
+    <select id="findPublishedBySlug" resultMap="TrackResultMap">
+        SELECT <include refid="TrackColumns"/>
+        FROM tracks
+        WHERE slug = #{slug,jdbcType=VARCHAR} AND published = TRUE
+    </select>
+
+    <!-- 按主键查询已发布曲目 -->
+    <select id="findPublishedById" resultMap="TrackResultMap">
+        SELECT <include refid="TrackColumns"/>
+        FROM tracks
+        WHERE id = #{id,jdbcType=VARCHAR} AND published = TRUE
+    </select>
+
+    <!-- 按主键查询曲目（不限发布状态） -->
+    <select id="findById" resultMap="TrackResultMap">
+        SELECT <include refid="TrackColumns"/>
+        FROM tracks
+        WHERE id = #{id,jdbcType=VARCHAR}
+    </select>
+
+    <!-- 插入新曲目（参数为 TrackEntity，可直接按属性名取值） -->
+    <insert id="insert">
+        INSERT INTO tracks (
+            id, slug, title, subtitle, artist_id, artist_name, album, release_year, instrumental,
+            lyrics, lyric_translation, cover_url, audio_url, duration_seconds, genres_json, moods_json,
+            featured_order, accent_color, secondary_color, surface_color, effect, comment_count,
+            description, statement, credits_json, release_date, waveform_peaks_json, published_at, published
+        ) VALUES (
+            #{id,jdbcType=VARCHAR},
+            #{slug,jdbcType=VARCHAR},
+            #{title,jdbcType=VARCHAR},
+            #{subtitle,jdbcType=VARCHAR},
+            #{artistId,jdbcType=VARCHAR},
+            #{artistName,jdbcType=VARCHAR},
+            #{album,jdbcType=VARCHAR},
+            #{releaseYear,jdbcType=INTEGER},
+            #{instrumental,jdbcType=BOOLEAN},
+            #{lyrics,jdbcType=VARCHAR},
+            #{lyricTranslation,jdbcType=VARCHAR},
+            #{coverUrl,jdbcType=VARCHAR},
+            #{audioUrl,jdbcType=VARCHAR},
+            #{duration,jdbcType=INTEGER},
+            #{genres, typeHandler=com.soundemotion.mybatis.typehandler.StringListJsonTypeHandler},
+            #{moods, typeHandler=com.soundemotion.mybatis.typehandler.StringListJsonTypeHandler},
+            #{featuredOrder,jdbcType=INTEGER},
+            #{accentColor,jdbcType=VARCHAR},
+            #{secondaryColor,jdbcType=VARCHAR},
+            #{surfaceColor,jdbcType=VARCHAR},
+            #{effect,jdbcType=VARCHAR},
+            #{commentCount,jdbcType=BIGINT},
+            #{description,jdbcType=VARCHAR},
+            #{statement,jdbcType=VARCHAR},
+            #{credits, typeHandler=com.soundemotion.mybatis.typehandler.CreditListJsonTypeHandler},
+            #{releaseDate,jdbcType=DATE},
+            #{waveformPeaks, typeHandler=com.soundemotion.mybatis.typehandler.DoubleListJsonTypeHandler},
+            #{publishedAt, typeHandler=com.soundemotion.mybatis.typehandler.InstantUtcTypeHandler},
+            #{published,jdbcType=BOOLEAN}
+        )
+    </insert>
+
+    <!-- 启动种子同步目录字段：不覆盖 comment_count 和 published，保留线上评论数据 -->
+    <update id="updateCatalog">
+        UPDATE tracks
+        SET slug = #{slug,jdbcType=VARCHAR},
+            title = #{title,jdbcType=VARCHAR},
+            subtitle = #{subtitle,jdbcType=VARCHAR},
+            artist_id = #{artistId,jdbcType=VARCHAR},
+            artist_name = #{artistName,jdbcType=VARCHAR},
+            album = #{album,jdbcType=VARCHAR},
+            release_year = #{releaseYear,jdbcType=INTEGER},
+            instrumental = #{instrumental,jdbcType=BOOLEAN},
+            lyrics = #{lyrics,jdbcType=VARCHAR},
+            lyric_translation = #{lyricTranslation,jdbcType=VARCHAR},
+            cover_url = #{coverUrl,jdbcType=VARCHAR},
+            audio_url = #{audioUrl,jdbcType=VARCHAR},
+            duration_seconds = #{duration,jdbcType=INTEGER},
+            genres_json = #{genres, typeHandler=com.soundemotion.mybatis.typehandler.StringListJsonTypeHandler},
+            moods_json = #{moods, typeHandler=com.soundemotion.mybatis.typehandler.StringListJsonTypeHandler},
+            featured_order = #{featuredOrder,jdbcType=INTEGER},
+            accent_color = #{accentColor,jdbcType=VARCHAR},
+            secondary_color = #{secondaryColor,jdbcType=VARCHAR},
+            surface_color = #{surfaceColor,jdbcType=VARCHAR},
+            effect = #{effect,jdbcType=VARCHAR},
+            description = #{description,jdbcType=VARCHAR},
+            statement = #{statement,jdbcType=VARCHAR},
+            credits_json = #{credits, typeHandler=com.soundemotion.mybatis.typehandler.CreditListJsonTypeHandler},
+            release_date = #{releaseDate,jdbcType=DATE},
+            waveform_peaks_json = #{waveformPeaks, typeHandler=com.soundemotion.mybatis.typehandler.DoubleListJsonTypeHandler},
+            published_at = #{publishedAt, typeHandler=com.soundemotion.mybatis.typehandler.InstantUtcTypeHandler}
+        WHERE id = #{id,jdbcType=VARCHAR}
+    </update>
+
+    <!-- 评论数原子加 1 -->
+    <update id="incrementCommentCount">
+        UPDATE tracks SET comment_count = comment_count + 1 WHERE id = #{id,jdbcType=VARCHAR}
+    </update>
+
+    <!-- 评论数原子减 1（不低于 0） -->
+    <update id="decrementCommentCount">
+        UPDATE tracks
+        SET comment_count = CASE WHEN comment_count &gt; 0 THEN comment_count - 1 ELSE 0 END
+        WHERE id = #{id,jdbcType=VARCHAR}
+    </update>
+
+</mapper>

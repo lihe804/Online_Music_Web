@@ -1,12 +1,14 @@
+# test profile：隔离的 H2 内存库（每个 Spring 测试上下文使用独立随机库名），不访问 MySQL 与 OSS
 spring:
   datasource:
-    url: jdbc:h2:mem:soundemotion-test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;DATABASE_TO_UPPER=false;NON_KEYWORDS=USER,VALUE
+    url: jdbc:h2:mem:${random.uuid};MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=false;NON_KEYWORDS=USER,VALUE
     username: sa
     password:
     driver-class-name: org.h2.Driver
-  jpa:
-    hibernate:
-      ddl-auto: create-drop
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
 
 app:
   security:
