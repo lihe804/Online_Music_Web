@@ -1,7 +1,7 @@
 # Sound Emotion 在线音乐展示网站实施计划
 
 > 文档状态：实施计划与阶段记录  
-> 当前阶段：Vue 前端第一版与视觉精修完成，Java 后端待实现  
+> 当前阶段：Vue 前端与 Java 后端首版均已完成，登录与评论已接入真实 API  
 > 技术方向：Vue / TypeScript / Java 17 / Spring Boot  
 > 当前结构：frontend 与 backend 独立目录
 

@@ -1,51 +1,237 @@
 # Sound Emotion Backend
 
-Sound Emotion（中文项目名“声绪”）的 Java 后端目录。
+Sound Emotion（中文项目名“声绪”）的 Java 后端服务。接口契约见 [API_REFERENCE.md](API_REFERENCE.md)，Base Path 为 `/api/v1`。
 
 ## 当前状态
 
-**当前只有后端接口契约与实施说明，尚未初始化 Java 源码，暂时不能启动后端服务。**
+后端首版 **已完成实现并与前端联调**，覆盖接口文档中的全部 11 个接口：
 
-前端目前可以独立运行，登录与评论使用浏览器本地演示。开始后端开发后，应按接口文档逐步实现，再替换前端的本地演示 store。
+- 首页策展内容 `/home`、作品列表 `/tracks`、作品详情 `/tracks/{slug}`、作品歌词 `/tracks/{slug}/lyric`。
+- 邮箱注册并自动登录、登录、退出、当前用户 `/auth/me`。
+- 评论游标分页查询、发表、本人删除与管理员治理，评论计数在同一事务内同步更新。
+- 前端 `stores/user.ts` 与 `stores/comments.ts` 已替换原 localStorage 演示，启动时会话自动恢复，登录与评论操作不会中断音乐播放。
+- 前端曲库不再写死在源码中：列表通过 `GET /tracks` 获取，歌曲详情页通过 `GET /tracks/{slug}` 获取，播放器队列、封面与音频地址均使用接口返回的数据（`audioUrl` 默认指向后端 `/media/audio/**`，支持 HTTP Range 拖动进度）。
+- 歌词由后端统一存储和下发：人声歌曲的 LRC 种子存放在 `src/main/resources/seed/lyrics/`，启动时同步进数据库 `tracks` 表（`lyrics` / `lyric_translation` 列），`LrcParser` 解析时间轴并配对中文翻译；纯音乐标记 `instrumental=true`，不存歌词，接口返回空 `lines`，前端沉浸播放页显示“纯音乐 · 请欣赏”。
+- 后端提供持久化滚动文件日志（默认 `./logs/sound-emotion.log`），控制台与文件日志均带 `requestId`。
 
-## 文档入口
+## 技术栈
 
-- [接口文档 v1](API_REFERENCE.md)：完整的请求、响应、错误码、认证、评论分页与静态媒体约定。
-
-接口 Base Path：`/api/v1`。
-
-## 技术约束
-
-| 项目 | 约定 |
+| 项目 | 实现 |
 | --- | --- |
-| Java | JDK 17 |
-| 框架 | Spring Boot 3.x |
-| 构建 | Maven |
-| Web | Spring Web + Bean Validation |
-| 认证 | Spring Security + 服务端 Session |
-| Cookie | HttpOnly + SameSite，生产环境启用 Secure |
-| CSRF | 所有修改请求按接口文档校验 |
-| 数据格式 | JSON + UTF-8 |
-| 媒体 | 静态资源服务或 CDN，不经 Java 中转音频流 |
+| 运行环境 | JDK 17 |
+| 框架 | Spring Boot 3.5.9、Spring Web、Spring Validation |
+| 构建 | Maven 3.9+ |
+| 持久化 | Spring Data JPA + Hibernate；默认 H2 文件库，支持 MySQL 8 profile |
+| 认证 | Spring Security + 服务端 HttpSession + BCrypt（cost=12） |
+| Cookie | `SOUND_EMOTION_SESSION`（HttpOnly、SameSite=Lax、默认 7 天）；`XSRF-TOKEN`（非 HttpOnly、SameSite=Lax） |
+| CSRF / Origin | Cookie CSRF + `X-XSRF-TOKEN` 请求头 + Origin/Referer 白名单校验 |
+| 安全增强 | 登录后 Session ID 轮换、登录/评论限流（429 + `Retry-After`）、请求体大小限制（413）、统一错误格式与 `requestId` |
+| 测试 | JUnit 5、Spring Boot Test、MockMvc、Spring Security Test |
 
-数据库选型与连接配置在实际初始化后端时确定，不在文档阶段伪造可运行配置。
+## 目录结构
 
-## 首版实现顺序
+```text
+backend/
+├─ pom.xml
+├─ README.md
+├─ API_REFERENCE.md
+└─ src/
+   ├─ main/
+   │  ├─ java/com/soundemotion/
+   │  │  ├─ common/       # 响应信封、业务异常、requestId、全局异常处理
+   │  │  ├─ config/       # Security、媒体静态映射、作品与管理员初始化
+   │  │  ├─ security/     # 请求守卫（Origin/请求体大小）、CSRF Cookie、限流
+   │  │  ├─ track/        # 作品实体、种子数据、DTO 与接口
+   │  │  ├─ user/         # 用户实体、认证服务、会话与接口
+   │  │  └─ comment/      # 评论游标编解码、实体与接口
+   │  └─ resources/
+   │     ├─ application.yml
+   │     ├─ application-mysql.yml
+   │     ├─ seed/tracks.json  # 10 首作品文案、标签、instrumental 标记、真实 MP3 时长与 120 点波形
+   │     └─ seed/lyrics/      # 人声歌曲 LRC 原词与中文翻译种子（纯音乐不建文件）
+   └─ test/              # 13 个测试（含认证/评论/曲目/歌词集成测试、LRC 解析与 OSS 控制器单测、限流测试）
+```
 
-1. 初始化 Maven 与 Spring Boot 工程，建立统一响应和异常处理。
-2. 实现首页、歌曲列表与歌曲详情只读接口。
-3. 实现注册、登录、退出和当前用户接口，接入 Session 与 CSRF。
-4. 实现评论查询、发表与本人删除，补充服务端校验和权限检查。
-5. 配置静态媒体 URL、跨域与生产环境安全策略。
-6. 将前端 localStorage 演示替换为真实 API，再执行完整联调。
+## 快速启动（本机默认 MySQL + OSS）
 
-## 安全底线
+本机默认激活 `mysql,local` 两个 profile（见 `application.yml` 的 `spring.profiles.default`）：
+- 数据源连接 MySQL `sound_emotion`（账号密码在已被 Git 忽略的 `backend/config/application-local.yml` 中配置）。
+- 媒体使用私有阿里云 OSS 代理（同一文件中的 `app.media` 配置）。
 
-- 密码必须使用专用密码哈希算法，不明文存储，也不使用普通 SHA-256 直接哈希密码。
-- 登录成功后轮换 Session ID。
-- 修改请求需要 CSRF 防护与 Origin 校验。
-- 评论内容按纯文本处理，输出时防止 XSS。
-- 删除评论必须校验本人或管理员权限，不能只依赖前端隐藏按钮。
-- 不向客户端暴露数据库异常、堆栈或服务器敏感配置。
+**工作目录要求**：`application-local.yml` 物理位置在 `backend/config/`。为了让工作目录设为 `backend/` 或项目根目录 `D:\code\Online_Music_Web`（例如 IDEA 直接 Run）都能自动加载到它，仓库根目录建了一个目录联接 `config` 指向 `backend/config`（两个路径都被 `.gitignore` 忽略）。若换机器或误删了根目录的 `config` 联接，在 PowerShell 执行 `New-Item -ItemType Junction -Path D:\code\Online_Music_Web\config -Target D:\code\Online_Music_Web\backend\config` 重建即可；否则请把工作目录设为 `D:\code\Online_Music_Web\backend` 启动：
 
-开始编码前先阅读 [API_REFERENCE.md](API_REFERENCE.md)，避免前后端各自定义字段和错误格式。
+```powershell
+Set-Location D:\code\Online_Music_Web\backend
+mvn clean package
+java -jar target\sound-emotion-backend-0.1.0.jar
+```
+
+或开发模式直接运行：
+
+```powershell
+Set-Location D:\code\Online_Music_Web\backend
+mvn spring-boot:run
+```
+
+默认监听 `http://127.0.0.1:8080`，健康自检接口为 `GET http://127.0.0.1:8080/api/v1/tracks`（应返回 10 首作品）。首次启动会自动建表并把 `seed/tracks.json` 的 10 首作品与 `seed/lyrics/` 的人声歌词幂等同步入库；不会伪造初始评论。
+
+### 临时切回本地 H2 / 本地音频（不连 MySQL 或 OSS）
+
+OS 环境变量优先级高于 `./config/application-local.yml` 里的字面值，用标准属性名覆盖即可（`APP_MEDIA_PROVIDER` 对应 `app.media.provider`）：
+
+```powershell
+Set-Location D:\code\Online_Music_Web\backend
+$env:SPRING_DATASOURCE_URL = "jdbc:h2:file:./data/sound-emotion;MODE=MySQL;DATABASE_TO_UPPER=false;NON_KEYWORDS=USER,VALUE"
+$env:SPRING_DATASOURCE_USERNAME = "sa"
+$env:SPRING_DATASOURCE_PASSWORD = ""
+$env:SPRING_DATASOURCE_DRIVER_CLASS_NAME = "org.h2.Driver"
+$env:APP_MEDIA_PROVIDER = "local"
+java -jar target\sound-emotion-backend-0.1.0.jar
+```
+
+`backend/data/` 已加入 `.gitignore`，原先 H2 文件库里的 `lihe` 账号和《Lemon》评论已无损迁移到 MySQL，原 H2 文件保留未删。
+
+### 同时启动前端联调
+
+开发环境下 Vite 已将 `/api` 和 `/media` 代理到 `http://127.0.0.1:8080`（配置在 `frontend/vite.config.ts`），前后端同源访问，无跨域 Cookie 问题：
+
+```powershell
+# 终端 1
+Set-Location D:\code\Online_Music_Web\backend
+mvn spring-boot:run
+
+# 终端 2
+Set-Location D:\code\Online_Music_Web\frontend
+npm run dev
+```
+
+浏览器访问 `http://127.0.0.1:5173` 即可直接注册、登录和发表评论。
+
+## MySQL 8 配置说明（默认已启用）
+
+本机 MySQL 8（Windows 服务名 `MySQL`，版本 8.0.34）已创建数据库 `sound_emotion`（`utf8mb4` / `utf8mb4_unicode_ci`）。后端默认激活 `mysql,local` profile：
+
+- `application-mysql.yml` 提供 MySQL 默认连接串与 `com.mysql.cj.jdbc.Driver`；
+- 本机私有文件 `backend/config/application-local.yml`（已被 Git 忽略）里写了 `spring.datasource.username` / `password` 与 OSS 密钥。修改数据库密码只需改这个文件里的 `spring.datasource.password`，改完重启后端即可；
+- 也可以不改文件，直接用环境变量临时覆盖（环境变量优先级高于配置文件）：`$env:DB_PASSWORD = "..."`；
+- 若在别的机器部署且没有 `backend/config/application-local.yml`，用环境变量 `DB_PASSWORD` + `SPRING_PROFILES_DEFAULT=mysql`（或在 `SPRING_PROFILES_ACTIVE=mysql` 下覆盖数据源参数）启动，避免 `local` profile 去找 `application-local.yml`。
+
+默认 `ddl-auto=update` 便于快速迭代；`CatalogDataInitializer` 会用 `DatabaseMetaData` 幂等补齐 `tracks` 表新增列。正式上线可将 `JPA_DDL_AUTO=validate` 并引入 Flyway 管理迁移。
+
+## 媒体存储（本地目录 / 阿里云 OSS）
+
+接口返回的 `audioUrl` / `coverUrl` 默认均为后端同源 `/media/audio/{file}` 与 `/media/covers/{file}`，支持 HTTP `Range`（`206 Partial Content`）与 7 天缓存，播放器与 Web Audio 无需跨域处理。由 `app.media.provider`（环境变量 `MEDIA_PROVIDER`）决定实际来源：
+
+### 1. 本地目录模式（`local`，仓库默认）
+
+- 自动定位 `frontend/music/`，使用 Spring 静态资源处理器提供媒体。
+- `MEDIA_AUDIO_DIR`、`MEDIA_COVER_DIR`：自定义本地媒体目录。
+- `MEDIA_PUBLIC_BASE_URL`：可选 CDN 前缀；留空则回到同源 `/media/...`。
+
+### 2. 阿里云 OSS 模式（`oss`）
+
+- 支持私有 Bucket（无需开启公共读、无需配置 OSS CORS）：后端通过官方 `aliyun-sdk-oss` 读取对象并流式转发到 `/media/audio/{file}`、`/media/covers/{file}`，透传 `Range` / `Content-Range`（越界返回 `416`）、`Content-Length`、`ETag` 与 MIME。
+- 对象键规则：`<keyPrefix>/audio/{audioFile}` 与 `<keyPrefix>/covers/{coverFile}`（`keyPrefix` 默认 `sound-emotion`）。
+- 启动同步（`OssMediaSync`）：4 线程并发把 `frontend/music` 中种子引用的 MP3 与封面上传到 OSS；若远端对象已存在且大小与本地一致则跳过。同步在种子曲库写入后执行，失败会导致启动报错暴露问题。
+- 本机配置方式：未显式指定 `SPRING_PROFILES_ACTIVE` 时，`spring.profiles.default` 默认为 `local`，会自动加载外部文件 `backend/config/application-local.yml`（从 `backend/` 启动）。该目录已在 `.gitignore` 中忽略（`/backend/config/`），AccessKey 可安全放在其中：
+
+  ```yaml
+  # backend/config/application-local.yml（不入 Git）
+  app:
+    media:
+      provider: oss
+      oss:
+        endpoint: https://oss-cn-beijing.aliyuncs.com
+        bucket: online-music-web
+        access-key-id: "你的AccessKeyId"
+        access-key-secret: "你的AccessKeySecret"
+        key-prefix: sound-emotion
+  ```
+
+- 也可直接用环境变量覆盖：`MEDIA_PROVIDER=oss`、`OSS_ENDPOINT`、`OSS_BUCKET`、`OSS_KEY_PREFIX`、`OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET`（兼容 `ALIBABA_CLOUD_ACCESS_KEY_ID` / `ALIBABA_CLOUD_ACCESS_KEY_SECRET`）、`OSS_SECURITY_TOKEN`（STS 临时凭证可选）。
+- 注意：私有 Bucket 代理模式下 `MEDIA_PUBLIC_BASE_URL` 必须留空，不要让接口返回指向私有桶的匿名直链。
+
+## 管理员账户
+
+注册接口永远只创建 `USER`。首个 `ADMIN` 通过环境变量在启动时引导创建（数据库中不存在该邮箱时才会创建；若邮箱已被普通用户占用，只记录警告、不自动提权）：
+
+```powershell
+$env:ADMIN_EMAIL = "admin@example.com"
+$env:ADMIN_PASSWORD = "请设置至少 12 位的强密码"
+$env:ADMIN_DISPLAY_NAME = "策展管理员"
+mvn spring-boot:run
+```
+
+管理员登录后可删除任意用户评论（评论查询返回 `canDelete=true`，删除接口由服务端再次校验角色）。
+
+## 日志位置与排查
+
+后端同时输出到控制台和滚动日志文件：
+
+- 默认文件路径：`./logs/sound-emotion.log`（在 `backend/` 目录启动时即 `backend/logs/sound-emotion.log`；`logs/` 已被 `.gitignore` 忽略）。
+- 可通过环境变量 `LOG_FILE` 指定其他绝对路径。
+- 滚动策略：单文件最大 10 MB、最多保留 7 天、总大小上限 100 MB。
+- 日志字符集固定为 UTF-8，格式：`时间 级别 [requestId] 类名 - 消息`；业务异常响应中的 `requestId` 与 `X-Request-Id` 响应头一致，可据此在日志文件中检索单次请求。
+- 注意：Spring Boot 会先打印 `Started SoundEmotionApplication` 并开放端口，随后才同步执行 `CommandLineRunner`；首次上传 OSS 媒体期间 `/api/v1/tracks` 已可访问，OSS 同步完成后媒体文件才全部就绪。
+- 说明：默认 H2 URL 带 `DATABASE_TO_UPPER=false`，Hibernate `ddl-auto=update` 在已有库启动时可能打印数条 `Table/Index ... already exists` 的 `WARN` 堆栈，属于表结构重复检查噪音而非运行错误；启动时的幂等 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` 补丁已保证旧库能正确补齐 `album`、`release_year` 列并完成种子同步。
+
+## 环境变量一览
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `SERVER_PORT` | `8080` | 服务端口 |
+| `SPRING_PROFILES_DEFAULT` | `mysql,local` | 未指定 `SPRING_PROFILES_ACTIVE` 时激活的默认 profile；加载 `application-mysql.yml` 与外部 `./config/application-local.yml` |
+| `MEDIA_PROVIDER` | `local`（仓库默认；本机 `application-local.yml` 覆盖为 `oss`） | 媒体来源：`local`（本地目录）或 `oss`（私有 OSS 由后端代理并支持 Range）；临时覆盖本机 `local` 配置请用 `APP_MEDIA_PROVIDER` |
+| `OSS_ENDPOINT` / `OSS_BUCKET` / `OSS_KEY_PREFIX` | 空 / 空 / `sound-emotion` | OSS 地域 Endpoint（自动补 `https://`）、Bucket 名、对象前缀 |
+| `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` | 空（兼容 `ALIBABA_CLOUD_*`） | OSS 访问密钥；建议放本机 `backend/config/application-local.yml` 或环境变量，勿写进 Git |
+| `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | 见 `application-mysql.yml` 与私有 `config/application-local.yml` | 数据源连接（当前默认 MySQL `sound_emotion`）；可通过环境变量临时覆盖切回 H2，测试 profile 固定使用内存 H2 不读此项 |
+| `CORS_ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | 允许的跨域来源列表，逗号分隔；后端自身同源始终允许 |
+| `SESSION_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true`，同时给会话和 CSRF Cookie 加 `Secure` |
+| `CURSOR_SIGNING_SECRET` | 开发默认值 | 评论游标 HMAC-SHA256 签名密钥，生产环境必须覆盖为长随机字符串 |
+| `AUTH_RATE_LIMIT` / `COMMENT_RATE_LIMIT` | `20` / `30` | 60 秒窗口内允许次数（认证按 IP、评论按登录用户或 IP） |
+| `RATE_LIMIT_WINDOW_SECONDS` | `60` | 限流窗口秒数 |
+| `MAX_REQUEST_BODY_BYTES` | `65536` | API 请求体最大字节数，超限返回 413 |
+| `LOG_FILE` | `./logs/sound-emotion.log` | 持久化滚动日志文件路径 |
+
+修改作品文案、专辑、年份、排序、`instrumental` 或音频/封面文件名时，编辑 `src/main/resources/seed/tracks.json` 后重启后端即可幂等同步到数据库（保留各作品已有 `commentCount` 与评论记录）；人声歌曲歌词修改对应 `src/main/resources/seed/lyrics/{slug}.lrc`（可选中文翻译 `{slug}.zh.lrc`）后重启即可同步到 `tracks.lyrics` 与 `tracks.lyric_translation`，纯音乐两列自动置空。注意：启动种子会覆盖数据库中相同 ID 作品的这些元数据与歌词字段，因此若要长期修改曲库或歌词，请改种子文件而不是只在数据库里临时改。
+
+启动时会通过 JDBC `DatabaseMetaData` 检查并按需补齐 `tracks` 表的新增列（`album`、`release_year`、`instrumental`、`lyrics`、`lyric_translation`），同时兼容 H2 与 MySQL 8。若开启 OSS 媒体模式，种子入库后会并发校验并上传缺失的音频/封面对象到 OSS，全部就绪后才完成启动初始化（默认日志编码已统一为 UTF-8）。
+
+## 前端 CSRF 调用约定（手动调试时参考）
+
+浏览器客户端在第一次 `POST` / `DELETE` 前，自动携带 Cookie 中的 `XSRF-TOKEN` 值到请求头 `X-XSRF-TOKEN` 即可（`frontend/src/api/client.ts` 已封装）。使用 curl 调试时：
+
+```powershell
+# 1. 获取 XSRF-TOKEN Cookie 并保存会话 Cookie（未登录也可拿 CSRF Cookie）
+curl.exe -c cookies.txt -b cookies.txt http://127.0.0.1:8080/api/v1/auth/me
+
+# 2. 从 cookies.txt 读取 XSRF-TOKEN 的值后携带请求头
+curl.exe -b cookies.txt -c cookies.txt `
+  -H "Content-Type: application/json" `
+  -H "X-XSRF-TOKEN: <上一步 Cookie 中的值>" `
+  -H "Origin: http://127.0.0.1:5173" `
+  -d '{"email":"listener@example.com","displayName":"夜航听众","password":"password123"}' `
+  http://127.0.0.1:8080/api/v1/auth/register
+```
+
+## 测试与验收
+
+```powershell
+Set-Location D:\code\Online_Music_Web\backend
+mvn clean test
+```
+
+当前 13 个测试全部通过（认证 4 个、曲目与歌词接口集成测试 4 个、LRC 解析器单测 2 个、OSS 媒体控制器单测 2 个、限流测试 1 个），覆盖：
+
+- 首页、列表、详情字段契约与 `TRACK_NOT_FOUND` / `INVALID_CURSOR` 错误格式。
+- 真实音频 Range `206` 与封面访问、CORS 响应头。
+- 无 CSRF 拒绝（403 `CSRF_INVALID`）、恶意 Origin 拒绝（统一 JSON `CSRF_INVALID`）。
+- 注册规范化与重复邮箱 `409`、字段校验 `400`、BCrypt 哈希存储、统一 `401 INVALID_CREDENTIALS`。
+- 登录会话轮换与退出幂等 `204`、未登录操作 `401 UNAUTHORIZED`。
+- 评论归属与管理员删除权限、非本人删除 `403 FORBIDDEN`、评论数同步增减、纯文本输出不渲染 HTML（前端使用 Vue 文本插值转义，无 `v-html`）。
+- 游标分页新增评论不错位、不重复；限流 `429 RATE_LIMITED` 与 `Retry-After`；请求体过大 `413 PAYLOAD_TOO_LARGE`。
+
+- 歌词接口：`lemon` 返回 42 行日文原词与中文翻译配对、`greatest-works-of-art` 简体中文歌词、纯音乐返回 `instrumental=true` 且 `lines=[]`、未知 slug 返回 404 `TRACK_NOT_FOUND`。
+- OSS 媒体代理 Range 206、越界 416、HEAD、ETag 与本地目录模式切换。
+
+此外已使用打包后的真实 Tomcat 进程与 Chrome CDP 做过端到端联调验证：HttpOnly/SameSite Cookie 属性、Tomcat Session ID 轮换、全部 11 个接口、OSS 音频字节哈希与 Range 校验、歌词滚动高亮与点击跳转、纯音乐提示渲染、Vite 代理链路以及重启后数据持久化均通过。

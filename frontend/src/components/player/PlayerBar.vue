@@ -12,7 +12,7 @@ const volumePercent = computed(() => `${player.volume * 100}%`)
 const playbackStyle = computed<CSSProperties>(() => {
   const level = player.isPlaying ? player.audioLevel : 0
   return {
-    '--track-accent': player.currentTrack.accent,
+    '--track-accent': player.currentTrack?.accent ?? '#75b7ff',
     '--player-aura-opacity': level > 0 ? 0.06 + level * 0.16 : 0,
     '--player-aura-scale': 0.98 + level * 0.05,
     '--player-cover-glow': `${8 + level * 20}px`,
@@ -32,16 +32,16 @@ function handleVolume(event: Event) {
 </script>
 
 <template>
-  <section class="player-shell" :class="{ 'is-playing': player.isPlaying }" :style="playbackStyle" aria-label="音乐播放器">
+  <section v-if="player.currentTrack" class="player-shell" :class="{ 'is-playing': player.isPlaying }" :style="playbackStyle" aria-label="音乐播放器">
     <div class="player-shell__aura" aria-hidden="true" />
     <div class="player-bar">
       <div class="now-playing">
-        <RouterLink :to="`/tracks/${player.currentTrack.slug}`" class="now-playing__cover" aria-label="查看当前歌曲">
-          <img :src="player.currentTrack.coverUrl" alt="" />
+        <RouterLink :to="`/tracks/${player.currentTrack?.slug}`" class="now-playing__cover" aria-label="查看当前歌曲">
+          <img :src="player.currentTrack?.coverUrl" alt="" />
         </RouterLink>
         <div class="now-playing__text">
-          <strong>{{ player.currentTrack.title }}</strong>
-          <span>{{ player.currentTrack.artist }}</span>
+          <strong>{{ player.currentTrack?.title }}</strong>
+          <span>{{ player.currentTrack?.artist }}</span>
         </div>
         <span v-if="player.isPlaying" class="now-playing__live" aria-label="正在播放">
           <i /><i /><i />

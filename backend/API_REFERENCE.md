@@ -4,7 +4,7 @@
 > 内容规模：约 10 首人工策划作品  
 > 认证方式：服务端 Session + Cookie  
 > 数据格式：JSON；请求与响应默认使用 UTF-8  
-> 文档状态：首版开发约定，尚未实现接口
+> 文档状态：已实现并完成前后端联调（Spring Boot 3.5.9 + Spring Security + JPA）
 
 ## 1. 设计原则
 
@@ -95,11 +95,11 @@ JSON 请求：
 
 登录成功后，服务端创建会话并设置 Cookie：
 
-- 名称建议：`SOUND_EMOTION_SESSION`。
+- 名称：`SOUND_EMOTION_SESSION`（可通过 `server.servlet.session.cookie.name` 调整）。
 - `HttpOnly`：开启，前端 JavaScript 不读取会话值。
-- `Secure`：生产 HTTPS 环境开启。
+- `Secure`：生产 HTTPS 环境通过 `SESSION_COOKIE_SECURE=true` 开启。
 - `SameSite=Lax`：默认；生产前后端保持同源。
-- 会话过期时间由服务端配置，不在接口中返回密码或会话密钥。
+- 会话默认有效期 7 天（`server.servlet.session.timeout`），不在接口中返回密码或会话密钥。
 
 登录成功后轮换 Session ID，降低会话固定攻击风险。
 
@@ -112,7 +112,12 @@ JSON 请求：
 3. 客户端在修改请求中携带 `X-XSRF-TOKEN` 请求头。
 4. 服务端同时校验 Origin/Referer，生产环境不开放任意跨域写操作。
 
-具体令牌生成与旋转由 Spring Security 配置实现，前端不得自行生成。
+具体令牌生成与旋转由 Spring Security 配置实现，前端不得自行生成。当前实现使用 `CookieCsrfTokenRepository`：`XSRF-TOKEN` Cookie 为非 HttpOnly、`SameSite=Lax`，客户端在修改请求中携带同名 Cookie 值到 `X-XSRF-TOKEN` 请求头即可（前端 `src/api/client.ts` 已自动处理）。`GET /api/v1/auth/me` 会确保下发该 Cookie。
+
+此外：
+- 修改请求会校验 `Origin`（无 `Origin` 时回退校验 `Referer`），允许来源由 `CORS_ALLOWED_ORIGINS` 配置，后端自身同源始终允许。
+- 登录与注册默认每个 IP 每 60 秒最多 20 次，发表评论默认每用户每 60 秒最多 30 次；触发后返回 `429 RATE_LIMITED` 与 `Retry-After`。
+- 默认 JSON 请求体上限为 64 KiB，超过返回 `413 PAYLOAD_TOO_LARGE`。
 
 ### 3.3 角色
 
@@ -141,16 +146,20 @@ JSON 请求：
 | id | string | 稳定作品 ID |
 | slug | string | 详情与分享使用的稳定字符串 |
 | title | string | 作品名 |
-| subtitle | string/null | 副标题或版本信息 |
+| subtitle | string/null | 副标题、原曲名或版本信息（前端原曲名行读取此字段） |
+| instrumental | boolean | 是否纯音乐：`true` 时不抓取也不存储歌词，前端直接显示“纯音乐 · 请欣赏” |
 | artist | object | 至少包含 `id`、`name`；首版不开放音乐人接口 |
+| album | string/null | 专辑名称 |
 | coverUrl | string | 高清封面地址 |
 | audioUrl | string | 可公开试听的音频地址 |
 | duration | integer | 秒数，由可信音频元数据生成 |
+| releaseYear | integer/null | 发行年份（只知道年份、不知道具体月日时返回年份，`releaseDate` 保持 `null`） |
 | genres | string[] | 风格标签 |
 | moods | string[] | 情绪或场景标签 |
 | featuredOrder | integer | 人工策划顺序，从 1 开始 |
 | visual | object | 局部主题色和可视化类型 |
 | commentCount | integer | 当前可见评论数 |
+| description | string | 作品简介 |
 
 ### 4.3 TrackDetail
 
@@ -158,10 +167,9 @@ JSON 请求：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| description | string | 作品简介 |
 | statement | string/null | 创作阐述或策展说明 |
 | credits | object[] | 制作人员，包含 `role`、`name` |
-| releaseDate | string/null | `YYYY-MM-DD` |
+| releaseDate | string/null | `YYYY-MM-DD`；只知道年份时为 `null` |
 | waveformPeaks | number[]/null | 0–1 的归一化波形，建议 120 个点 |
 | publishedAt | string | 发布时间 |
 
@@ -224,9 +232,11 @@ JSON 请求：
           "id": "art_001",
           "name": "Sound Emotion Studio"
         },
+        "album": "Inner Landscape",
         "coverUrl": "/media/covers/neon-rain.webp",
         "audioUrl": "/media/audio/neon-rain.mp3",
         "duration": 213,
+        "releaseYear": 2026,
         "genres": ["Electronic"],
         "moods": ["Night", "Rain"],
         "featuredOrder": 1,
@@ -236,7 +246,8 @@ JSON 请求：
           "surfaceColor": "#151321",
           "effect": "waves"
         },
-        "commentCount": 0
+        "commentCount": 0,
+        "description": "一段关于城市夜雨与霓虹倒影的电子音乐习作。"
       }
     ],
     "totalTracks": 10
@@ -292,9 +303,11 @@ JSON 请求：
       "id": "art_001",
       "name": "Sound Emotion Studio"
     },
+    "album": "Inner Landscape",
     "coverUrl": "/media/covers/neon-rain.webp",
     "audioUrl": "/media/audio/neon-rain.mp3",
     "duration": 213,
+    "releaseYear": 2026,
     "genres": ["Electronic"],
     "moods": ["Night", "Rain"],
     "featuredOrder": 1,
@@ -321,6 +334,66 @@ JSON 请求：
 ```
 
 错误：不存在或未发布返回 `404 TRACK_NOT_FOUND`，不向访客区分“草稿”和“不存在”。
+
+### 5.4 获取作品歌词
+
+`GET /tracks/{slug}/lyric`
+
+权限：公开。
+
+路径参数：
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| slug | string | 作品稳定 slug，例如 `lemon` |
+
+数据来源：人声歌曲的 LRC 原文与可选中文翻译存放在后端 `src/main/resources/seed/lyrics/{slug}.lrc`（翻译为 `{slug}.zh.lrc`），启动时入库到数据库 `tracks` 表，由后端解析 LRC 时间轴并按时间差（≤150ms）配对中文翻译后统一返回，前端不写死歌词。纯音乐不抓取也不保存歌词。
+
+字段说明：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| slug | string | 作品 slug |
+| instrumental | boolean | 是否纯音乐 |
+| synced | boolean | 是否带时间轴（逐行 `timeMs` 非空） |
+| lines | object[] | 歌词行列表；纯音乐固定为 `[]` |
+| lines[].timeMs | integer/null | 该行起始时间（毫秒），用于同步高亮；无时间轴时为 `null` |
+| lines[].text | string | 原文歌词；纯音乐间隔空白行可能为 `""`，用于间隔期推进高亮 |
+| lines[].translation | string | 中文翻译；没有对应翻译时省略该字段 |
+
+人声歌曲响应 `200 OK` 示例：
+
+```json
+{
+  "data": {
+    "slug": "lemon",
+    "instrumental": false,
+    "synced": true,
+    "lines": [
+      {
+        "timeMs": 851,
+        "text": "夢ならばどれほどよかったでしょう",
+        "translation": "如果这一切都是梦境该有多好"
+      }
+    ]
+  }
+}
+```
+
+纯音乐响应 `200 OK` 示例（前端据此直接显示“纯音乐 · 请欣赏”）：
+
+```json
+{
+  "data": {
+    "slug": "komorebi",
+    "instrumental": true,
+    "synced": false,
+    "lines": []
+  }
+}
+```
+
+错误：作品不存在或未发布返回 `404 TRACK_NOT_FOUND`。
 
 ## 6. 认证接口
 
@@ -525,8 +598,8 @@ JSON 请求：
 
 ### 8.1 音频
 
-- `audioUrl` 可直接交给浏览器 Audio 元素。
-- 支持 HTTPS、正确 MIME 类型和 Range 请求，保证进度拖动。
+- `audioUrl` 可直接交给浏览器 Audio 元素。后端默认输出 `/media/audio/{URL 编码文件名}`，封面输出 `/media/covers/{URL 编码文件名}`。
+- 媒体来源由 `app.media.provider` 控制：默认 `local` 从项目 `frontend/music/` 目录（或 `MEDIA_AUDIO_DIR`、`MEDIA_COVER_DIR` 指定目录）提供静态媒体；设为 `oss` 时由后端从私有阿里云 OSS Bucket（对象前缀默认 `sound-emotion`）读取并流式转发，保持 Bucket 私有与同源播放。两种模式均支持正确 MIME、ETag/7 天缓存、HTTP Range `206 Partial Content`（非法/越界 Range 返回 `416`）。也可通过 `MEDIA_PUBLIC_BASE_URL` 配置外部公开 CDN 前缀。
 - 首版可提供 MP3/AAC 等兼容格式，后续再增加多码率。
 - 默认只加载元数据，用户明确点击后播放。
 - 不设计 `POST /play` 或播放量接口，首版不展示不可信的播放统计。
@@ -541,7 +614,7 @@ JSON 请求：
 
 ### 启动
 
-1. 并行请求 `/home` 和 `/auth/me`。
+1. 请求 `/tracks` 获取曲库，并并行请求 `/auth/me` 恢复会话（首页首屏策展文案使用 `/home` 时也可并行请求 `/home`）。
 2. 建立作品列表与当前用户状态。
 3. 用户点击播放后再创建或恢复音频播放，不自动出声。
 
@@ -575,6 +648,7 @@ JSON 请求：
 | GET | `/api/v1/home` | 公开 | 首页策展内容 |
 | GET | `/api/v1/tracks` | 公开 | 全部约 10 首作品 |
 | GET | `/api/v1/tracks/{slug}` | 公开 | 作品详情 |
+| GET | `/api/v1/tracks/{slug}/lyric` | 公开 | 作品歌词（含纯音乐标记） |
 | POST | `/api/v1/auth/register` | 公开 + CSRF | 注册并登录 |
 | POST | `/api/v1/auth/login` | 公开 + CSRF | 登录 |
 | POST | `/api/v1/auth/logout` | 会话 + CSRF | 退出，幂等 |
@@ -583,4 +657,6 @@ JSON 请求：
 | POST | `/api/v1/tracks/{trackId}/comments` | 登录 + CSRF | 发表评论 |
 | DELETE | `/api/v1/comments/{commentId}` | 本人/管理员 + CSRF | 删除评论 |
 
-这 10 个接口构成首版完整闭环。其余收藏、回复、点赞、上传、作品管理和推荐接口均不在当前版本承诺范围内。
+以上 11 个接口构成当前版本完整闭环（原 10 个业务接口 + 歌词统一查询接口）。其余收藏、回复、点赞、上传、作品管理和推荐接口均不在当前版本承诺范围内。
+
+补充通用错误码：未映射路径返回 `404 NOT_FOUND`，不支持的请求方法返回 `405 METHOD_NOT_ALLOWED`，非邮箱类的并发唯一约束冲突返回 `409 RESOURCE_CONFLICT`；所有错误响应均带 `requestId`，并在 `X-Request-Id` 响应头同步返回。

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { MessageCircle, Send, Trash2 } from '@lucide/vue'
-import type { Track } from '../../types/music'
+import type { CommentItem, Track } from '../../types/music'
+import { ApiError, friendlyErrorMessage } from '../../api/client'
 import { useCommentStore } from '../../stores/comments'
 import { useUiStore } from '../../stores/ui'
 import { useUserStore } from '../../stores/user'
@@ -11,24 +12,63 @@ const commentStore = useCommentStore()
 const userStore = useUserStore()
 const ui = useUiStore()
 const draft = ref('')
+const submitting = ref(false)
+const deletingId = ref('')
 
 const comments = computed(() => commentStore.commentsFor(props.track.id))
 const remaining = computed(() => 500 - draft.value.length)
+
+watch(
+  () => [props.track.id, userStore.user?.id] as const,
+  ([trackId]) => {
+    void commentStore.fetchComments(trackId)
+  },
+  { immediate: true },
+)
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' }).format(new Date(value))
 }
 
-function submit() {
+async function submit() {
   if (!userStore.isAuthenticated) {
     ui.authOpen = true
     return
   }
   const content = draft.value.trim()
-  if (!content) return
-  commentStore.addComment(props.track.id, userStore.user!.displayName, content)
-  draft.value = ''
-  ui.toast('评论已保存在本地演示数据中')
+  if (!content || submitting.value) return
+  if (content.length > 500) {
+    ui.toast('评论长度不能超过 500 个字符')
+    return
+  }
+
+  submitting.value = true
+  try {
+    await commentStore.addComment(props.track.id, content)
+    draft.value = ''
+    ui.toast('评论已发布')
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      userStore.user = null
+      ui.authOpen = true
+    }
+    ui.toast(friendlyErrorMessage(error))
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeComment(comment: CommentItem) {
+  if (deletingId.value) return
+  deletingId.value = comment.id
+  try {
+    await commentStore.deleteComment(comment)
+    ui.toast('评论已删除')
+  } catch (error) {
+    ui.toast(friendlyErrorMessage(error))
+  } finally {
+    deletingId.value = ''
+  }
 }
 </script>
 
@@ -39,7 +79,7 @@ function submit() {
         <p class="eyebrow">LISTENER NOTES</p>
         <h2 id="comments-title">听众留言 <span>{{ comments.length }}</span></h2>
       </div>
-      <span class="comments__demo"><MessageCircle :size="14" /> 前端演示</span>
+      <span class="comments__demo"><MessageCircle :size="14" /> 在线评论</span>
     </div>
 
     <div class="comment-compose">
@@ -55,40 +95,51 @@ function submit() {
         />
         <div class="comment-compose__footer">
           <span>{{ remaining }} / 500</span>
-          <button class="primary-button" :disabled="userStore.isAuthenticated && !draft.trim()" @click="submit">
-            {{ userStore.isAuthenticated ? '发布留言' : '登录后留言' }}
+          <button class="primary-button" :disabled="submitting || (userStore.isAuthenticated && !draft.trim())" @click="submit">
+            {{ userStore.isAuthenticated ? (submitting ? '发布中' : '发布留言') : '登录后留言' }}
             <Send :size="15" />
           </button>
         </div>
       </div>
     </div>
 
+    <p v-if="commentStore.errorFor(track.id)" class="comments__error" role="alert">{{ commentStore.errorFor(track.id) }}</p>
+
     <div v-if="comments.length" class="comment-list">
       <article v-for="comment in comments" :key="comment.id" class="comment-item">
-        <span class="comment-avatar">{{ comment.author.slice(0, 1).toUpperCase() }}</span>
+        <span class="comment-avatar">{{ comment.author.displayName.slice(0, 1).toUpperCase() }}</span>
         <div class="comment-item__body">
           <header>
-            <strong>{{ comment.author }}</strong>
+            <strong>{{ comment.author.displayName }}</strong>
             <time :datetime="comment.createdAt">{{ formatDate(comment.createdAt) }}</time>
-            <span v-if="comment.local" class="local-badge">本地</span>
           </header>
           <p>{{ comment.content }}</p>
         </div>
         <button
-          v-if="comment.local && comment.author === userStore.user?.displayName"
+          v-if="comment.canDelete"
           class="icon-button comment-item__delete"
           aria-label="删除这条评论"
-          @click="commentStore.deleteComment(comment.id); ui.toast('本地评论已删除')"
+          :disabled="deletingId === comment.id"
+          @click="removeComment(comment)"
         >
           <Trash2 :size="15" />
         </button>
       </article>
     </div>
-    <div v-else class="comments__empty">
+    <div v-else-if="!commentStore.loadingFor(track.id) && !commentStore.errorFor(track.id)" class="comments__empty">
       <MessageCircle :size="24" :stroke-width="1.4" />
       <p>这首歌还没有留言</p>
       <span>可以从一个吸引你的细节写起</span>
     </div>
+
+    <button
+      v-if="commentStore.hasMoreFor(track.id)"
+      class="comments__load-more"
+      :disabled="commentStore.loadingFor(track.id)"
+      @click="commentStore.fetchComments(track.id, true)"
+    >
+      {{ commentStore.loadingFor(track.id) ? '正在加载' : '加载更早的留言' }}
+    </button>
   </section>
 </template>
 
@@ -261,8 +312,32 @@ function submit() {
 }
 
 .comment-item:hover .comment-item__delete,
+.comment-item:focus-within .comment-item__delete,
 .comment-item__delete:focus-visible {
   opacity: 1;
+}
+
+.comments__error {
+  margin: 0 0 20px;
+  color: #ff8d87;
+  font-size: 12px;
+}
+
+.comments__load-more {
+  width: 100%;
+  margin-top: 8px;
+  padding: 12px 16px;
+  color: var(--text-muted);
+  font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+@media (hover: none) {
+  .comment-item__delete {
+    opacity: 1;
+  }
 }
 
 .comments__empty {

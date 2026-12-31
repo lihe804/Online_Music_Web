@@ -12,6 +12,8 @@ export interface Track {
   album: string
   coverUrl: string
   audioUrl: string
+  duration?: number
+  instrumental?: boolean
   genres: string[]
   moods: string[]
   accent: string
@@ -24,11 +26,30 @@ export interface Track {
   effect: 'waves' | 'spectrum' | 'orbit' | 'particles'
 }
 
+export interface LyricLine {
+  timeMs: number | null
+  text: string
+  translation?: string
+}
+
+export interface TrackLyric {
+  slug: string
+  instrumental: boolean
+  synced: boolean
+  lines: LyricLine[]
+}
+
+export interface CommentAuthor {
+  id: string
+  displayName: string
+  avatarUrl: string | null
+}
+
 export interface CommentItem {
   id: string
   trackId: string
-  author: string
   content: string
+  author: CommentAuthor
   createdAt: string
-  local?: boolean
+  canDelete: boolean
 }

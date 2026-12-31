@@ -3,6 +3,7 @@ import { RouterLink } from 'vue-router'
 import { AudioLines, BookOpen, Compass, Home, LogOut, PanelLeftClose, PanelLeftOpen, Search, UserRound, X } from '@lucide/vue'
 import { useUiStore } from '../../stores/ui'
 import { useUserStore } from '../../stores/user'
+import { friendlyErrorMessage } from '../../api/client'
 
 const ui = useUiStore()
 const user = useUserStore()
@@ -13,10 +14,14 @@ const navItems = [
   { to: '/about', label: '音乐与情绪', icon: BookOpen },
 ]
 
-function handleUserAction() {
+async function handleUserAction() {
   if (user.isAuthenticated) {
-    user.logout()
-    ui.toast('已退出本地演示账户')
+    try {
+      await user.logout()
+      ui.toast('已退出登录')
+    } catch (error) {
+      ui.toast(friendlyErrorMessage(error))
+    }
   } else {
     ui.authOpen = true
   }
@@ -75,14 +80,14 @@ function handleUserAction() {
     <div class="sidebar__spacer" />
 
     <div class="sidebar__account">
-      <button class="account-button" :aria-label="user.isAuthenticated ? '退出本地演示账户' : '登录'" :title="ui.sidebarCollapsed ? (user.isAuthenticated ? '退出本地演示账户' : '登录') : undefined" @click="handleUserAction">
+      <button class="account-button" :aria-label="user.isAuthenticated ? '退出登录' : '登录'" :title="ui.sidebarCollapsed ? (user.isAuthenticated ? '退出登录' : '登录') : undefined" @click="handleUserAction">
         <span class="account-button__avatar">
           <UserRound v-if="!user.isAuthenticated" :size="17" :stroke-width="1.7" />
           <template v-else>{{ user.user?.displayName.slice(0, 1).toUpperCase() }}</template>
         </span>
         <span class="account-button__text">
           <strong>{{ user.isAuthenticated ? user.user?.displayName : '登录' }}</strong>
-          <small>{{ user.isAuthenticated ? '本地演示账户' : '登录后可以发表评论' }}</small>
+          <small>{{ user.isAuthenticated ? '账户已登录' : '登录后可以发表评论' }}</small>
         </span>
         <LogOut v-if="user.isAuthenticated" :size="15" />
       </button>

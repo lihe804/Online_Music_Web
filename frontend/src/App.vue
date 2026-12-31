@@ -8,11 +8,15 @@ import AuthModal from './components/ui/AuthModal.vue'
 import SearchPalette from './components/ui/SearchPalette.vue'
 import ImmersivePlayer from './components/player/ImmersivePlayer.vue'
 import PlayerBar from './components/player/PlayerBar.vue'
+import { useCatalogStore } from './stores/catalog'
 import { usePlayerStore } from './stores/player'
 import { useUiStore } from './stores/ui'
+import { useUserStore } from './stores/user'
 
 const ui = useUiStore()
 const player = usePlayerStore()
+const user = useUserStore()
+const catalog = useCatalogStore()
 
 function handleKeyboard(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null
@@ -33,7 +37,11 @@ function handleKeyboard(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', handleKeyboard))
+onMounted(() => {
+  window.addEventListener('keydown', handleKeyboard)
+  void user.restoreSession()
+  void catalog.fetchTracks()
+})
 onBeforeUnmount(() => window.removeEventListener('keydown', handleKeyboard))
 </script>
 

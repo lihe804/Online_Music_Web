@@ -2,21 +2,16 @@
 import { computed, ref } from 'vue'
 import { Search, SlidersHorizontal } from '@lucide/vue'
 import TrackCard from '../components/music/TrackCard.vue'
-import { allGenres, tracks } from '../data/tracks'
+import { filterTracks } from '../data/tracks'
+import { useCatalogStore } from '../stores/catalog'
 
+const catalog = useCatalogStore()
+const tracks = computed(() => catalog.tracks)
+const allGenres = computed(() => catalog.allGenres)
 const query = ref('')
 const activeGenre = ref('全部')
 
-const filteredTracks = computed(() => {
-  const keyword = query.value.trim().toLowerCase()
-  return tracks.filter((track) => {
-    const matchesGenre = activeGenre.value === '全部' || track.genres.includes(activeGenre.value)
-    const matchesQuery = !keyword || [track.title, track.originalTitle, track.artist, track.album, ...track.moods]
-      .filter(Boolean)
-      .some((value) => value!.toLowerCase().includes(keyword))
-    return matchesGenre && matchesQuery
-  })
-})
+const filteredTracks = computed(() => filterTracks(tracks.value, query.value, activeGenre.value))
 </script>
 
 <template>
@@ -24,7 +19,7 @@ const filteredTracks = computed(() => {
     <header class="discover-hero">
       <div>
         <p class="eyebrow">ALL TRACKS</p>
-        <h1>全部音乐<span>10</span></h1>
+        <h1>全部音乐<span>{{ tracks.length }}</span></h1>
       </div>
       <p>按歌名、音乐人或风格查找<br />也可以直接从头开始听</p>
     </header>
@@ -47,6 +42,12 @@ const filteredTracks = computed(() => {
     <section v-if="filteredTracks.length" class="discover-grid" aria-live="polite">
       <TrackCard v-for="track in filteredTracks" :key="track.id" :track="track" :index="tracks.indexOf(track)" />
     </section>
+    <div v-else-if="!tracks.length && (catalog.loading || catalog.error)" class="discover-empty">
+      <Search :size="28" :stroke-width="1.4" />
+      <h2>{{ catalog.loading ? '正在载入曲库' : '曲库暂时无法连接' }}</h2>
+      <p>{{ catalog.error || '正在从服务端读取歌曲列表' }}</p>
+      <button v-if="catalog.error && !catalog.loading" class="secondary-button" @click="catalog.fetchTracks(true)">重新加载</button>
+    </div>
     <div v-else class="discover-empty">
       <Search :size="28" :stroke-width="1.4" />
       <h2>没有找到匹配的音乐</h2>

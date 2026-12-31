@@ -1,6 +1,6 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
-import { tracks } from '../data/tracks'
+import { useCatalogStore } from './catalog'
 import type { Track } from '../types/music'
 
 export function formatTime(value: number) {
@@ -11,11 +11,14 @@ export function formatTime(value: number) {
 }
 
 export const usePlayerStore = defineStore('player', () => {
+  const catalog = useCatalogStore()
+  const tracks = computed(() => catalog.tracks)
+
   const audio = new Audio()
   audio.preload = 'auto'
 
   const currentIndex = ref(0)
-  const currentTrack = computed<Track>(() => tracks[currentIndex.value] ?? tracks[0]!)
+  const currentTrack = computed<Track | null>(() => tracks.value[currentIndex.value] ?? tracks.value[0] ?? null)
   const isPlaying = ref(false)
   const isLoading = ref(false)
   const currentTime = ref(0)
@@ -36,19 +39,23 @@ export const usePlayerStore = defineStore('player', () => {
   let playbackRevision = 0
   let trackSwitchTimer: number | null = null
   let pendingAutoplay = false
+  let loadedTrackId: string | null = null
   const trackSwitchDelay = 160
 
   audio.volume = volume.value
-  audio.src = currentTrack.value.audioUrl
 
   function updateMediaSession() {
     if (!('mediaSession' in navigator)) return
     const track = currentTrack.value
+    if (!track) {
+      navigator.mediaSession.metadata = null
+      return
+    }
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title,
       artist: track.artist,
       album: track.album,
-      artwork: [{ src: new URL(track.coverUrl, window.location.origin).href, sizes: '1200x1200', type: 'image/jpeg' }],
+      artwork: [{ src: new URL(track.coverUrl, window.location.origin).href }],
     })
     navigator.mediaSession.setActionHandler('play', () => void play())
     navigator.mediaSession.setActionHandler('pause', pause)
@@ -112,6 +119,16 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   async function startPlayback() {
+    const track = currentTrack.value
+    if (!track) {
+      void catalog.fetchTracks()
+      return
+    }
+    if (loadedTrackId !== track.id || !audio.src) {
+      loadedTrackId = track.id
+      audio.src = track.audioUrl
+      audio.load()
+    }
     const revision = playbackRevision
     error.value = ''
     isLoading.value = true
@@ -150,12 +167,18 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function toggle() {
+    if (!currentTrack.value) {
+      void play()
+      return
+    }
     if (isPlaying.value || isLoading.value) pause()
     else void play()
   }
 
   function resetTrackState(index: number, autoplay: boolean) {
-    const normalized = (index + tracks.length) % tracks.length
+    const list = tracks.value
+    if (!list.length) return
+    const normalized = (index + list.length) % list.length
     playbackRevision += 1
     audio.pause()
     isPlaying.value = false
@@ -169,17 +192,21 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function loadTrack(index: number, autoplay = false) {
+    const track = tracks.value[(index + tracks.value.length) % tracks.value.length]
+    if (!track) return
     if (trackSwitchTimer !== null) {
       window.clearTimeout(trackSwitchTimer)
       trackSwitchTimer = null
     }
     resetTrackState(index, autoplay)
-    audio.src = currentTrack.value.audioUrl
+    loadedTrackId = track.id
+    audio.src = track.audioUrl
     audio.load()
     if (autoplay) void startPlayback()
   }
 
   function queueTrack(index: number, autoplay: boolean) {
+    if (!tracks.value.length) return
     if (trackSwitchTimer !== null) window.clearTimeout(trackSwitchTimer)
     resetTrackState(index, autoplay)
     pendingAutoplay = autoplay
@@ -190,22 +217,24 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function playTrack(track: Track) {
-    const index = tracks.findIndex((item) => item.id === track.id)
+    const index = tracks.value.findIndex((item) => item.id === track.id)
     if (index < 0) return
     if (index === currentIndex.value) toggle()
     else loadTrack(index, true)
   }
 
   function selectTrack(track: Track) {
-    const index = tracks.findIndex((item) => item.id === track.id)
+    const index = tracks.value.findIndex((item) => item.id === track.id)
     if (index >= 0 && index !== currentIndex.value) queueTrack(index, isPlaying.value || isLoading.value)
   }
 
   function next(autoplay = isPlaying.value || isLoading.value) {
+    if (!tracks.value.length) return
     queueTrack(currentIndex.value + 1, autoplay)
   }
 
   function previous(autoplay = isPlaying.value || isLoading.value) {
+    if (!tracks.value.length) return
     if (currentTime.value > 4) {
       audio.currentTime = 0
       return
@@ -216,6 +245,14 @@ export const usePlayerStore = defineStore('player', () => {
   function seek(ratio: number) {
     if (trackSwitchTimer !== null || !Number.isFinite(audio.duration)) return
     audio.currentTime = Math.min(1, Math.max(0, ratio)) * audio.duration
+  }
+
+  function seekSeconds(seconds: number) {
+    if (trackSwitchTimer !== null || !Number.isFinite(seconds)) return
+    const max = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : seconds
+    const target = Math.min(max, Math.max(0, seconds))
+    audio.currentTime = target
+    currentTime.value = target
   }
 
   function setVolume(value: number) {
@@ -237,6 +274,33 @@ export const usePlayerStore = defineStore('player', () => {
     audio.loop = repeatOne.value
     localStorage.setItem('sound-emotion-repeat-one', String(repeatOne.value))
   }
+
+  // 曲库首次返回或后台刷新后，按歌曲 ID 对齐播放器队列，尽量不打断当前播放。
+  watch(tracks, (list) => {
+    if (!list.length) return
+    const preservedIndex = loadedTrackId ? list.findIndex((item) => item.id === loadedTrackId) : -1
+    if (preservedIndex >= 0) {
+      currentIndex.value = preservedIndex
+    } else if (currentIndex.value >= list.length) {
+      currentIndex.value = 0
+    }
+    const target = list[currentIndex.value] ?? list[0]!
+    if (loadedTrackId !== target.id || !audio.src) {
+      if (trackSwitchTimer !== null) {
+        window.clearTimeout(trackSwitchTimer)
+        trackSwitchTimer = null
+      }
+      const shouldResume = isPlaying.value
+      resetTrackState(currentIndex.value, shouldResume)
+      loadedTrackId = target.id
+      audio.src = target.audioUrl
+      audio.load()
+      updateMediaSession()
+      if (shouldResume) void startPlayback()
+    } else {
+      updateMediaSession()
+    }
+  }, { immediate: true })
 
   audio.addEventListener('play', () => {
     if (trackSwitchTimer !== null) {
@@ -270,14 +334,12 @@ export const usePlayerStore = defineStore('player', () => {
     if (trackSwitchTimer === null && !repeatOne.value) next(true)
   })
   audio.addEventListener('error', () => {
-    if (trackSwitchTimer !== null) return
+    if (trackSwitchTimer !== null || !audio.src) return
     isLoading.value = false
     isPlaying.value = false
     stopEnergyLoop()
-    error.value = '音频加载失败，请检查本地文件'
+    error.value = '音频加载失败，请确认后端媒体服务可用'
   })
-
-  updateMediaSession()
 
   return {
     currentTrack,
@@ -299,6 +361,7 @@ export const usePlayerStore = defineStore('player', () => {
     next,
     previous,
     seek,
+    seekSeconds,
     setVolume,
     toggleMute,
     toggleRepeatOne,

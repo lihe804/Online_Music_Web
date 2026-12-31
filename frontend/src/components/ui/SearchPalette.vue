@@ -2,18 +2,21 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowUpRight, Search, X } from '@lucide/vue'
-import { tracks } from '../../data/tracks'
+import { useCatalogStore } from '../../stores/catalog'
 import { useUiStore } from '../../stores/ui'
 
 const ui = useUiStore()
+const catalog = useCatalogStore()
 const router = useRouter()
 const query = ref('')
 const input = ref<HTMLInputElement | null>(null)
+const tracks = computed(() => catalog.tracks)
 
 const results = computed(() => {
+  const list = tracks.value
   const keyword = query.value.trim().toLowerCase()
-  if (!keyword) return tracks.slice(0, 5)
-  return tracks.filter((track) =>
+  if (!keyword) return list.slice(0, 5)
+  return list.filter((track) =>
     [track.title, track.originalTitle, track.artist, track.album, ...track.genres, ...track.moods]
       .filter(Boolean)
       .some((value) => value!.toLowerCase().includes(keyword)),
@@ -23,6 +26,7 @@ const results = computed(() => {
 watch(() => ui.searchOpen, async (open) => {
   if (open) {
     query.value = ''
+    if (!tracks.value.length) void catalog.fetchTracks()
     await nextTick()
     input.value?.focus()
   }
@@ -50,7 +54,7 @@ function openTrack(slug: string) {
               <img :src="track.coverUrl" :alt="`${track.title} 封面`" />
               <span class="search-result__text">
                 <strong>{{ track.title }}</strong>
-                <small>{{ track.artist }} · {{ track.album }}</small>
+                <small>{{ track.artist }}<template v-if="track.album"> · {{ track.album }}</template></small>
               </span>
               <ArrowUpRight :size="18" />
             </button>
@@ -59,7 +63,7 @@ function openTrack(slug: string) {
               <p>试试音乐人、歌名，或 Piano、Pop 等风格。</p>
             </div>
           </div>
-          <footer class="search-panel__footer">搜索当前收录的 10 首歌曲 · ESC 关闭</footer>
+          <footer class="search-panel__footer">搜索当前收录的 {{ tracks.length }} 首歌曲 · ESC 关闭</footer>
         </section>
       </div>
     </Transition>

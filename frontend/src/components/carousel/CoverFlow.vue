@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, type CSSProperties } from 'vue'
 import { ChevronLeft, ChevronRight, Pause, Play } from '@lucide/vue'
-import { tracks } from '../../data/tracks'
+import { useCatalogStore } from '../../stores/catalog'
 import { usePlayerStore } from '../../stores/player'
 
 const props = defineProps<{ activeIndex: number }>()
@@ -10,8 +10,10 @@ const emit = defineEmits<{
   open: [slug: string]
 }>()
 
+const catalog = useCatalogStore()
 const player = usePlayerStore()
-const activeTrack = computed(() => tracks[props.activeIndex] ?? tracks[0]!)
+const tracks = computed(() => catalog.tracks)
+const activeTrack = computed(() => tracks.value[props.activeIndex] ?? tracks.value[0])
 const pointerStart = ref<number | null>(null)
 
 function hexToRgba(hex: string, alpha: number) {
@@ -21,11 +23,11 @@ function hexToRgba(hex: string, alpha: number) {
 }
 
 const audioStyle = computed<CSSProperties>(() => {
-  const isActivePlaying = player.currentTrack.id === activeTrack.value.id && player.isPlaying
+  const isActivePlaying = Boolean(player.currentTrack && activeTrack.value && player.currentTrack.id === activeTrack.value.id && player.isPlaying)
   const level = isActivePlaying ? player.audioLevel : 0
   return {
     '--audio-glow': `${28 + level * 54}px`,
-    '--audio-glow-color': hexToRgba(activeTrack.value.accent, 0.12 + level * 0.24),
+    '--audio-glow-color': hexToRgba(activeTrack.value?.accent ?? '#75b7ff', 0.12 + level * 0.24),
     '--level-one': 0.35 + level * 0.65,
     '--level-two': 0.35 + level,
     '--level-three': 0.35 + level * 0.8,
@@ -33,10 +35,11 @@ const audioStyle = computed<CSSProperties>(() => {
 })
 
 function relativeOffset(index: number) {
+  if (!tracks.value.length) return 0
   let offset = index - props.activeIndex
-  const half = tracks.length / 2
-  if (offset > half) offset -= tracks.length
-  if (offset < -half) offset += tracks.length
+  const half = tracks.value.length / 2
+  if (offset > half) offset -= tracks.value.length
+  if (offset < -half) offset += tracks.value.length
   return offset
 }
 
@@ -52,7 +55,8 @@ function cardStyle(index: number): CSSProperties {
 }
 
 function activate(index: number) {
-  emit('activate', (index + tracks.length) % tracks.length)
+  if (!tracks.value.length) return
+  emit('activate', (index + tracks.value.length) % tracks.value.length)
 }
 
 function step(direction: number) {
@@ -60,7 +64,9 @@ function step(direction: number) {
 }
 
 function handleCardClick(index: number) {
-  if (index === props.activeIndex) emit('open', tracks[index]!.slug)
+  const track = tracks.value[index]
+  if (!track) return
+  if (index === props.activeIndex) emit('open', track.slug)
   else activate(index)
 }
 
@@ -78,7 +84,7 @@ function handlePointerUp(event: PointerEvent) {
 </script>
 
 <template>
-  <section class="coverflow" aria-label="精选音乐封面轮播" :style="audioStyle">
+  <section v-if="activeTrack && tracks.length" class="coverflow" aria-label="精选音乐封面轮播" :style="audioStyle">
     <div
       class="coverflow__stage"
       tabindex="0"
@@ -98,7 +104,7 @@ function handlePointerUp(event: PointerEvent) {
         class="coverflow__card"
         :class="{
           'is-active': index === activeIndex,
-          'is-playing': index === activeIndex && player.currentTrack.id === track.id && player.isPlaying,
+          'is-playing': index === activeIndex && player.currentTrack?.id === track.id && player.isPlaying,
         }"
         :style="cardStyle(index)"
         :aria-hidden="index !== activeIndex"
@@ -108,7 +114,7 @@ function handlePointerUp(event: PointerEvent) {
         <span class="coverflow__shade" />
         <div v-if="index === activeIndex" class="coverflow__content">
           <span class="coverflow__count">{{ String(index + 1).padStart(2, '0') }} / {{ tracks.length }}</span>
-          <span v-if="player.currentTrack.id === track.id && player.isPlaying" class="coverflow__playing">
+          <span v-if="player.currentTrack?.id === track.id && player.isPlaying" class="coverflow__playing">
             <span class="coverflow__playing-bars" aria-hidden="true"><i /><i /><i /></span>
             正在播放
           </span>
@@ -119,10 +125,10 @@ function handlePointerUp(event: PointerEvent) {
           </div>
           <button
             class="coverflow__play"
-            :aria-label="player.currentTrack.id === track.id && player.isPlaying ? `暂停 ${track.title}` : `播放 ${track.title}`"
+            :aria-label="player.currentTrack?.id === track.id && player.isPlaying ? `暂停 ${track.title}` : `播放 ${track.title}`"
             @click.stop="player.playTrack(track)"
           >
-            <Pause v-if="player.currentTrack.id === track.id && player.isPlaying" :size="24" fill="currentColor" />
+            <Pause v-if="player.currentTrack?.id === track.id && player.isPlaying" :size="24" fill="currentColor" />
             <Play v-else :size="24" fill="currentColor" />
           </button>
         </div>

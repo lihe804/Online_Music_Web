@@ -1,24 +1,84 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, ref, watch, type CSSProperties } from 'vue'
 import { Pause, Play, Repeat1, SkipBack, SkipForward, X } from '@lucide/vue'
 import { formatTime, usePlayerStore } from '../../stores/player'
+import { useLyricsStore } from '../../stores/lyrics'
 import { useUiStore } from '../../stores/ui'
 
 const player = usePlayerStore()
+const lyricsStore = useLyricsStore()
 const ui = useUiStore()
 const canvas = ref<HTMLCanvasElement | null>(null)
+const lyricListRef = ref<HTMLElement | null>(null)
+const lineRefs = ref<HTMLElement[]>([])
+const mobileLyricsOpen = ref(false)
 let animationFrame = 0
 let frequencyData: Uint8Array<ArrayBuffer> | null = null
 
 const immersiveStyle = computed<CSSProperties>(() => {
   const level = player.isPlaying ? player.audioLevel : 0
   return {
-    '--track-accent': player.currentTrack.accent,
+    '--track-accent': player.currentTrack?.accent ?? '#75b7ff',
     '--immersive-bg-scale': 1.12 + level * 0.025,
     '--artwork-scale': 1 + level * 0.012,
     '--artwork-glow': `${level * 60}px`,
   }
 })
+
+const currentSlug = computed(() => player.currentTrack?.slug ?? '')
+const lyricData = computed(() => (currentSlug.value ? lyricsStore.bySlug[currentSlug.value] : undefined))
+const isInstrumental = computed(() => Boolean(player.currentTrack?.instrumental || lyricData.value?.instrumental))
+const lyricLines = computed(() => (isInstrumental.value ? [] : lyricData.value?.lines ?? []))
+const lyricLoading = computed(() => Boolean(currentSlug.value && lyricsStore.loadingSlugs[currentSlug.value]))
+const lyricError = computed(() => (currentSlug.value ? lyricsStore.errors[currentSlug.value] : ''))
+
+const activeLineIndex = computed(() => {
+  const nowMs = player.currentTime * 1000
+  const lines = lyricLines.value
+  let active = -1
+  for (let index = 0; index < lines.length; index += 1) {
+    const timeMs = lines[index]!.timeMs
+    if (timeMs !== null && timeMs <= nowMs) active = index
+    else if (timeMs !== null) break
+  }
+  return active
+})
+
+function setLineRef(el: unknown, index: number) {
+  if (el instanceof HTMLElement) lineRefs.value[index] = el
+}
+
+onBeforeUpdate(() => {
+  lineRefs.value = []
+})
+
+function scrollToLine(index: number, smooth = true) {
+  const list = lyricListRef.value
+  const item = lineRefs.value[index]
+  if (!list || !item) return
+  const top = item.offsetTop - list.clientHeight / 2 + item.offsetHeight / 2
+  list.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' })
+}
+
+watch(activeLineIndex, (index) => {
+  if (index >= 0) scrollToLine(index, true)
+})
+
+watch(() => [ui.immersiveOpen, currentSlug.value] as const, ([open, slug]) => {
+  mobileLyricsOpen.value = false
+  if (!open || !slug || player.currentTrack?.instrumental) return
+  void lyricsStore.fetchLyric(slug).then(() => {
+    void nextTick(() => {
+      const idx = activeLineIndex.value
+      if (idx >= 0) scrollToLine(idx, false)
+    })
+  })
+}, { immediate: true })
+
+function seekToLine(timeMs: number | null) {
+  if (timeMs === null) return
+  player.seekSeconds(timeMs / 1000)
+}
 
 function hexToRgb(hex: string) {
   const value = hex.replace('#', '')
@@ -28,7 +88,7 @@ function hexToRgb(hex: string) {
 
 function draw() {
   const element = canvas.value
-  if (!element || !ui.immersiveOpen) return
+  if (!element || !ui.immersiveOpen || !player.currentTrack) return
   const context = element.getContext('2d')
   if (!context) return
   const ratio = Math.min(window.devicePixelRatio || 1, 2)
@@ -49,7 +109,7 @@ function draw() {
     analyser.getByteFrequencyData(frequencyData)
   }
 
-  const color = hexToRgb(player.currentTrack.accent)
+  const color = hexToRgb(player.currentTrack?.accent ?? '#75b7ff')
   const bars = 72
   const gap = 4
   const barWidth = Math.max(2, (width - gap * (bars - 1)) / bars)
@@ -86,8 +146,8 @@ onBeforeUnmount(() => cancelAnimationFrame(animationFrame))
 <template>
   <Teleport to="body">
     <Transition name="immersive">
-      <section v-if="ui.immersiveOpen" class="immersive-player" :style="immersiveStyle" aria-label="沉浸式播放器">
-        <div class="immersive-player__background" :style="{ backgroundImage: `url(${player.currentTrack.coverUrl})` }" />
+      <section v-if="ui.immersiveOpen && player.currentTrack" class="immersive-player" :style="immersiveStyle" aria-label="沉浸式播放器">
+        <div class="immersive-player__background" :style="{ backgroundImage: `url(${player.currentTrack?.coverUrl})` }" />
         <div class="immersive-player__veil" />
         <canvas ref="canvas" class="immersive-player__canvas" aria-hidden="true" />
 
@@ -97,18 +157,97 @@ onBeforeUnmount(() => cancelAnimationFrame(animationFrame))
         </header>
 
         <div class="immersive-player__content">
-          <div class="immersive-player__artwork-wrap">
-            <img class="immersive-player__artwork" :src="player.currentTrack.coverUrl" :alt="`${player.currentTrack.title} 封面`" />
-          </div>
-          <div class="immersive-player__info">
-            <p>{{ player.currentTrack.genres.join(' · ') }}</p>
-            <h1>{{ player.currentTrack.title }}</h1>
-            <h2>{{ player.currentTrack.artist }}</h2>
-            <span>{{ player.currentTrack.album }}</span>
-            <div class="immersive-player__moods" aria-label="歌曲情绪标签">
-              <span v-for="mood in player.currentTrack.moods" :key="mood">{{ mood }}</span>
+          <div class="immersive-player__stage">
+            <div class="immersive-player__artwork-wrap" :class="{ 'is-hidden-mobile': mobileLyricsOpen }">
+              <img class="immersive-player__artwork" :src="player.currentTrack?.coverUrl" :alt="`${player.currentTrack?.title} 封面`" />
+            </div>
+            <div class="immersive-player__info">
+              <p>{{ player.currentTrack?.genres.join(' · ') }}</p>
+              <h1>{{ player.currentTrack?.title }}</h1>
+              <h2>{{ player.currentTrack?.artist }}</h2>
+              <span v-if="player.currentTrack?.album">{{ player.currentTrack.album }}</span>
+              <div class="immersive-player__moods" aria-label="歌曲情绪标签">
+                <span v-for="mood in player.currentTrack?.moods" :key="mood">{{ mood }}</span>
+                <button
+                  type="button"
+                  class="immersive-player__lyric-toggle"
+                  :aria-expanded="mobileLyricsOpen"
+                  @click="mobileLyricsOpen = !mobileLyricsOpen"
+                >
+                  {{ mobileLyricsOpen ? '封面' : '歌词' }}
+                </button>
+              </div>
             </div>
           </div>
+
+          <section
+            class="immersive-player__lyrics"
+            :class="{ 'is-mobile-open': mobileLyricsOpen }"
+            aria-label="歌词"
+            data-testid="immersive-lyrics"
+          >
+            <div
+              v-if="isInstrumental"
+              class="immersive-player__lyric-state"
+              data-testid="lyric-instrumental"
+            >
+              <p>纯音乐 · 请欣赏</p>
+            </div>
+
+            <div
+              v-else-if="lyricLoading && !lyricData"
+              class="immersive-player__lyric-state"
+              data-testid="lyric-loading"
+            >
+              <p class="is-muted">歌词加载中…</p>
+            </div>
+
+            <div
+              v-else-if="lyricError && !lyricData"
+              class="immersive-player__lyric-state"
+              data-testid="lyric-error"
+            >
+              <p class="is-muted">{{ lyricError || '歌词暂时不可用' }}</p>
+              <button type="button" class="immersive-player__lyric-retry" @click="lyricsStore.fetchLyric(currentSlug, true)">重试</button>
+            </div>
+
+            <div
+              v-else-if="!lyricLines.length"
+              class="immersive-player__lyric-state"
+              data-testid="lyric-empty"
+            >
+              <p class="is-muted">暂无歌词</p>
+            </div>
+
+            <div
+              v-else
+              ref="lyricListRef"
+              class="immersive-player__lyric-scroll"
+              data-testid="lyric-scroll"
+            >
+              <template v-for="(line, index) in lyricLines" :key="`${line.timeMs ?? 'p'}-${index}`">
+                <div
+                  v-if="!line.text"
+                  :ref="(el) => setLineRef(el, index)"
+                  class="immersive-player__lyric-gap"
+                  aria-hidden="true"
+                />
+                <button
+                  v-else
+                  :ref="(el) => setLineRef(el, index)"
+                  type="button"
+                  class="immersive-lyric"
+                  :class="{ 'is-active': index === activeLineIndex }"
+                  :data-time-ms="line.timeMs ?? undefined"
+                  :aria-current="index === activeLineIndex ? 'true' : undefined"
+                  @click="seekToLine(line.timeMs)"
+                >
+                  <span class="immersive-lyric__primary">{{ line.text }}</span>
+                  <span v-if="line.translation" class="immersive-lyric__translation">{{ line.translation }}</span>
+                </button>
+              </template>
+            </div>
+          </section>
         </div>
 
         <footer class="immersive-player__controls">
@@ -199,19 +338,28 @@ onBeforeUnmount(() => cancelAnimationFrame(animationFrame))
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: minmax(280px, 440px) minmax(300px, 520px);
+  grid-template-columns: minmax(260px, 340px) minmax(320px, 580px);
   align-items: center;
   justify-content: center;
-  gap: clamp(48px, 7vw, 110px);
-  min-height: calc(100dvh - 260px);
-  padding: 20px 48px 90px;
+  gap: clamp(56px, 8vw, 120px);
+  min-height: calc(100dvh - 240px);
+  padding: 12px 48px 170px;
+}
+
+.immersive-player__stage {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  min-width: 0;
 }
 
 .immersive-player__artwork-wrap {
+  width: min(100%, 35dvh, 320px);
   perspective: 1200px;
 }
 
 .immersive-player__artwork {
+  display: block;
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
@@ -223,7 +371,7 @@ onBeforeUnmount(() => cancelAnimationFrame(animationFrame))
 }
 
 .immersive-player__info p {
-  margin-bottom: 18px;
+  margin-bottom: 12px;
   color: rgb(255 255 255 / 55%);
   font-size: 11px;
   font-weight: 500;
@@ -232,40 +380,151 @@ onBeforeUnmount(() => cancelAnimationFrame(animationFrame))
 }
 
 .immersive-player__info h1 {
-  margin-bottom: 18px;
-  font-size: clamp(44px, 5.8vw, 82px);
+  margin-bottom: 10px;
+  font-size: clamp(28px, 2.6vw, 38px);
   font-weight: 600;
-  letter-spacing: -0.06em;
-  line-height: 1.02;
+  letter-spacing: -0.04em;
+  line-height: 1.08;
 }
 
 .immersive-player__info h2 {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   color: rgb(255 255 255 / 82%);
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 400;
 }
 
 .immersive-player__info > span {
   color: rgb(255 255 255 / 46%);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .immersive-player__moods {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  margin-top: 22px;
+  margin-top: 18px;
 }
 
 .immersive-player__moods span {
-  padding: 6px 10px;
+  padding: 5px 10px;
   color: rgb(255 255 255 / 68%);
   font-size: 11px;
   background: rgb(255 255 255 / 6%);
   border: 1px solid rgb(255 255 255 / 10%);
   border-radius: var(--radius-full);
   backdrop-filter: blur(12px);
+}
+
+.immersive-player__lyric-toggle {
+  display: none;
+  padding: 5px 12px;
+  color: rgb(255 255 255 / 82%);
+  font-size: 11px;
+  background: rgb(255 255 255 / 10%);
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+
+.immersive-player__lyrics {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: min(54dvh, 520px);
+  min-height: 240px;
+}
+
+.immersive-player__lyric-scroll {
+  position: relative;
+  width: 100%;
+  max-height: 100%;
+  padding: 180px 8px 180px 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 15%, #000 84%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 15%, #000 84%, transparent 100%);
+}
+
+.immersive-player__lyric-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.immersive-lyric {
+  display: block;
+  width: 100%;
+  padding: 11px 0;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.immersive-lyric__primary {
+  display: block;
+  color: rgb(255 255 255 / 34%);
+  font-size: clamp(18px, 1.65vw, 24px);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.45;
+  transition: color 260ms var(--ease), text-shadow 260ms var(--ease);
+}
+
+.immersive-lyric__translation {
+  display: block;
+  margin-top: 5px;
+  color: rgb(255 255 255 / 26%);
+  font-size: 14px;
+  line-height: 1.5;
+  transition: color 260ms var(--ease);
+}
+
+.immersive-lyric:hover .immersive-lyric__primary {
+  color: rgb(255 255 255 / 68%);
+}
+
+.immersive-lyric.is-active .immersive-lyric__primary {
+  color: #ffffff;
+  text-shadow: 0 0 28px color-mix(in srgb, var(--track-accent) 32%, transparent);
+}
+
+.immersive-lyric.is-active .immersive-lyric__translation {
+  color: rgb(255 255 255 / 72%);
+}
+
+.immersive-player__lyric-gap {
+  height: 26px;
+}
+
+.immersive-player__lyric-state {
+  width: 100%;
+  text-align: left;
+}
+
+.immersive-player__lyric-state p {
+  margin: 0;
+  color: rgb(255 255 255 / 80%);
+  font-size: clamp(20px, 1.9vw, 26px);
+  font-weight: 400;
+  letter-spacing: 0.14em;
+}
+
+.immersive-player__lyric-state p.is-muted {
+  color: rgb(255 255 255 / 44%);
+  font-size: 15px;
+  letter-spacing: 0.06em;
+}
+
+.immersive-player__lyric-retry {
+  margin-top: 16px;
+  padding: 6px 14px;
+  color: rgb(255 255 255 / 80%);
+  font-size: 12px;
+  background: rgb(255 255 255 / 8%);
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: var(--radius-full);
+  cursor: pointer;
 }
 
 .immersive-player__controls {
@@ -366,7 +625,7 @@ onBeforeUnmount(() => cancelAnimationFrame(animationFrame))
   }
 }
 
-@media (max-width: 767px) {
+@media (max-width: 959px) {
   .immersive-player__header {
     height: 68px;
     padding: 0 16px;
@@ -375,29 +634,43 @@ onBeforeUnmount(() => cancelAnimationFrame(animationFrame))
   .immersive-player__content {
     grid-template-columns: 1fr;
     align-content: center;
-    gap: 28px;
-    min-height: calc(100dvh - 210px);
-    padding: 12px 36px 100px;
+    gap: 22px;
+    min-height: calc(100dvh - 200px);
+    padding: 10px 28px 128px;
     text-align: center;
   }
 
+  .immersive-player__stage {
+    align-items: center;
+    gap: 16px;
+  }
+
   .immersive-player__artwork {
-    width: min(68vw, 340px);
+    width: min(48vw, 220px);
     margin: auto;
   }
 
+  .immersive-player__artwork-wrap {
+    width: auto;
+  }
+
+  .immersive-player__artwork-wrap.is-hidden-mobile {
+    display: none;
+  }
+
   .immersive-player__info p {
-    margin-bottom: 10px;
+    margin-bottom: 6px;
+    font-size: 10px;
   }
 
   .immersive-player__info h1 {
-    margin-bottom: 10px;
-    font-size: 34px;
+    margin-bottom: 6px;
+    font-size: 26px;
   }
 
   .immersive-player__info h2 {
-    margin-bottom: 6px;
-    font-size: 17px;
+    margin-bottom: 4px;
+    font-size: 16px;
   }
 
   .immersive-player__info > span {
@@ -406,6 +679,26 @@ onBeforeUnmount(() => cancelAnimationFrame(animationFrame))
 
   .immersive-player__moods {
     justify-content: center;
+    margin-top: 12px;
+  }
+
+  .immersive-player__lyric-toggle {
+    display: inline-block;
+  }
+
+  .immersive-player__lyrics {
+    display: none;
+    height: min(34dvh, 320px);
+    min-height: 180px;
+    text-align: left;
+  }
+
+  .immersive-player__lyrics.is-mobile-open {
+    display: flex;
+  }
+
+  .immersive-player__lyric-state {
+    text-align: center;
   }
 
   .immersive-player__controls {

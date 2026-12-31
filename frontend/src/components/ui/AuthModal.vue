@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowRight, X } from '@lucide/vue'
 import { useUiStore } from '../../stores/ui'
 import { useUserStore } from '../../stores/user'
+import { friendlyErrorMessage } from '../../api/client'
 
 const ui = useUiStore()
 const user = useUserStore()
@@ -11,6 +12,7 @@ const email = ref('')
 const password = ref('')
 const displayName = ref('')
 const error = ref('')
+const submitting = ref(false)
 const emailInput = ref<HTMLInputElement | null>(null)
 
 const title = computed(() => mode.value === 'login' ? '欢迎回来' : '创建你的账户')
@@ -24,23 +26,37 @@ watch(() => ui.authOpen, async (open) => {
   }
 })
 
-function submit() {
+async function submit() {
   error.value = ''
-  if (!/^\S+@\S+\.\S+$/.test(email.value)) {
+  const normalizedEmail = email.value.trim()
+  if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
     error.value = '请输入有效的邮箱地址'
     return
   }
-  if (password.value.length < 8) {
-    error.value = '密码至少需要 8 个字符'
+  if (password.value.length < 8 || password.value.length > 64) {
+    error.value = '密码长度需为 8 至 64 个字符'
     return
   }
-  if (mode.value === 'register' && displayName.value.trim().length < 2) {
-    error.value = '昵称至少需要 2 个字符'
+  const trimmedName = displayName.value.trim()
+  if (mode.value === 'register' && (trimmedName.length < 2 || trimmedName.length > 24)) {
+    error.value = '昵称长度需为 2 至 24 个字符'
     return
   }
-  user.login(email.value, mode.value === 'register' ? displayName.value : undefined)
-  ui.authOpen = false
-  ui.toast(mode.value === 'login' ? '登录成功，欢迎回来' : '账户已创建，现在可以发表评论了')
+
+  submitting.value = true
+  try {
+    if (mode.value === 'login') {
+      await user.login({ email: normalizedEmail, password: password.value })
+    } else {
+      await user.register({ email: normalizedEmail, password: password.value, displayName: trimmedName })
+    }
+    ui.authOpen = false
+    ui.toast(mode.value === 'login' ? '登录成功，欢迎回来' : '账户已创建，现在可以发表评论了')
+  } catch (err) {
+    error.value = friendlyErrorMessage(err)
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 
@@ -73,14 +89,14 @@ function submit() {
               <input v-model="password" type="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" placeholder="至少 8 个字符" />
             </label>
             <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-            <button class="primary-button auth-submit" type="submit">
-              {{ mode === 'login' ? '登录' : '创建账户' }}
+            <button class="primary-button auth-submit" type="submit" :disabled="submitting">
+              {{ submitting ? '正在处理' : (mode === 'login' ? '登录' : '创建账户') }}
               <ArrowRight :size="17" />
             </button>
           </form>
           <div class="demo-notice">
-            <strong>前端预览模式</strong>
-            <p>当前不会发送网络请求。账户仅保存在此浏览器中，后端接入后替换为真实认证。</p>
+            <strong>安全会话认证</strong>
+            <p>登录状态由服务端会话保持，浏览器不会保存密码。登录过程不会中断当前播放。</p>
           </div>
         </section>
       </div>

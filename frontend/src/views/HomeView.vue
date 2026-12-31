@@ -4,24 +4,26 @@ import { useRouter, RouterLink } from 'vue-router'
 import { ArrowRight, ArrowUpRight, Headphones } from '@lucide/vue'
 import CoverFlow from '../components/carousel/CoverFlow.vue'
 import TrackCard from '../components/music/TrackCard.vue'
-import { tracks } from '../data/tracks'
+import { useCatalogStore } from '../stores/catalog'
 import { usePlayerStore } from '../stores/player'
 
 const router = useRouter()
+const catalog = useCatalogStore()
 const player = usePlayerStore()
+const tracks = computed(() => catalog.tracks)
 const activeTrack = computed(() => player.currentTrack)
 const heroStyle = computed<CSSProperties>(() => {
-  const level = activeTrack.value.id === player.currentTrack.id && player.isPlaying ? player.audioLevel : 0
+  const level = activeTrack.value && activeTrack.value.id === player.currentTrack?.id && player.isPlaying ? player.audioLevel : 0
   return {
-    '--track-accent': activeTrack.value.accent,
-    '--track-surface': activeTrack.value.surface,
+    '--track-accent': activeTrack.value?.accent ?? '#75b7ff',
+    '--track-surface': activeTrack.value?.surface ?? '#151c24',
     '--ambient-opacity': 0.23 + level * 0.07,
     '--ambient-scale': 1.15 + level * 0.018,
   }
 })
 
 function activateTrack(index: number) {
-  const track = tracks[index]
+  const track = tracks.value[index]
   if (track) player.selectTrack(track)
 }
 
@@ -34,7 +36,7 @@ function openTrack(slug: string) {
   <main class="home" :style="heroStyle">
     <div class="home__ambient" aria-hidden="true">
       <Transition name="ambient">
-        <div :key="activeTrack.id" class="home__ambient-image" :style="{ backgroundImage: `url(${activeTrack.coverUrl})` }" />
+        <div v-if="activeTrack" :key="activeTrack.id" class="home__ambient-image" :style="{ backgroundImage: `url(${activeTrack.coverUrl})` }" />
       </Transition>
     </div>
 
@@ -52,8 +54,12 @@ function openTrack(slug: string) {
       </header>
 
       <CoverFlow :active-index="player.currentIndex" @activate="activateTrack" @open="openTrack" />
+      <div v-if="!tracks.length" class="catalog-state" role="status">
+        <p>{{ catalog.loading ? '正在载入曲库…' : (catalog.error || '曲库暂时为空') }}</p>
+        <button v-if="!catalog.loading" class="secondary-button" @click="catalog.fetchTracks(true)">重新加载</button>
+      </div>
 
-      <div class="hero-caption">
+      <div v-if="activeTrack" class="hero-caption">
         <Transition name="caption" mode="out-in">
           <div :key="activeTrack.id" class="hero-caption__copy">
             <span>TRACK {{ String(player.currentIndex + 1).padStart(2, '0') }}</span>
@@ -196,6 +202,25 @@ function openTrack(slug: string) {
   gap: 7px;
   color: var(--text-muted);
   font-size: 11px;
+}
+
+.catalog-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 120px;
+  margin: 24px auto 48px;
+  padding: 24px;
+  color: var(--text-muted);
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.catalog-state p {
+  margin: 0;
 }
 
 .hero-caption {

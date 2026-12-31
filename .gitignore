@@ -13,9 +13,13 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Java / Maven（后续后端）
+# Java / Maven
 target/
 !.mvn/wrapper/maven-wrapper.jar
+/backend/data/
+# 本机密钥与本地连接配置（含 AccessKey、数据库密码），不提交
+/backend/config/
+/config/
 
 # IDE
 .idea/

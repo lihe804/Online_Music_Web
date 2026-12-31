@@ -2,20 +2,30 @@
 import { computed, ref, watch, type CSSProperties } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ArrowRight, AudioLines, Maximize2, Pause, Play } from '@lucide/vue'
+import { friendlyErrorMessage } from '../api/client'
 import CommentSection from '../components/music/CommentSection.vue'
 import TrackCard from '../components/music/TrackCard.vue'
-import { getTrackBySlug, tracks } from '../data/tracks'
+import { useCatalogStore } from '../stores/catalog'
 import { usePlayerStore } from '../stores/player'
 import { useUiStore } from '../stores/ui'
 
 const route = useRoute()
 const router = useRouter()
+const catalog = useCatalogStore()
 const player = usePlayerStore()
 const ui = useUiStore()
-const routeTrack = computed(() => getTrackBySlug(String(route.params.slug)))
-const track = computed(() => routeTrack.value ? player.currentTrack : undefined)
-const trackIndex = computed(() => track.value ? tracks.findIndex((item) => item.id === track.value!.id) : -1)
-const isPlaying = computed(() => Boolean(track.value && player.isPlaying))
+const tracks = computed(() => catalog.tracks)
+const slug = computed(() => String(route.params.slug ?? ''))
+const routeTrack = computed(() => catalog.trackBySlug(slug.value))
+const track = computed(() => {
+  const currentSlug = routeTrack.value?.slug
+  if (!currentSlug) return undefined
+  return catalog.detailBySlug(currentSlug) ?? routeTrack.value
+})
+const trackIndex = computed(() => track.value ? tracks.value.findIndex((item) => item.id === track.value!.id) : -1)
+const isPlaying = computed(() => Boolean(track.value && player.currentTrack?.id === track.value.id && player.isPlaying))
+const detailLoading = ref(false)
+const detailError = ref('')
 const tiltX = ref(0)
 const tiltY = ref(0)
 const themeStyle = computed<CSSProperties>(() => {
@@ -33,8 +43,9 @@ const themeStyle = computed<CSSProperties>(() => {
   }
 })
 const relatedTracks = computed(() => {
-  if (trackIndex.value < 0) return []
-  return Array.from({ length: 4 }, (_, index) => tracks[(trackIndex.value + index + 1) % tracks.length]!)
+  const list = tracks.value
+  if (trackIndex.value < 0 || list.length < 2) return []
+  return Array.from({ length: Math.min(4, list.length - 1) }, (_, index) => list[(trackIndex.value + index + 1) % list.length]!)
 })
 
 function handleArtworkPointerMove(event: PointerEvent) {
@@ -52,13 +63,31 @@ function resetArtworkTilt() {
   tiltY.value = 0
 }
 
-watch(routeTrack, (value) => {
-  if (value && player.currentTrack.id !== value.id) player.selectTrack(value)
+let detailSeq = 0
+async function loadDetail(targetSlug: string) {
+  const seq = ++detailSeq
+  detailLoading.value = true
+  detailError.value = ''
+  try {
+    await catalog.fetchTrackDetail(targetSlug)
+  } catch (error) {
+    if (seq === detailSeq) detailError.value = friendlyErrorMessage(error)
+  } finally {
+    if (seq === detailSeq) detailLoading.value = false
+  }
+}
+
+watch(slug, (value) => {
+  if (value) void loadDetail(value)
 }, { immediate: true })
 
-watch(() => player.currentTrack.slug, (slug) => {
-  if (route.name === 'track' && routeTrack.value && route.params.slug !== slug) {
-    void router.replace({ name: 'track', params: { slug } })
+watch(routeTrack, (value) => {
+  if (value && player.currentTrack?.id !== value.id) player.selectTrack(value)
+}, { immediate: true })
+
+watch(() => player.currentTrack?.slug, (currentSlug) => {
+  if (currentSlug && route.name === 'track' && routeTrack.value && route.params.slug !== currentSlug) {
+    void router.replace({ name: 'track', params: { slug: currentSlug } })
   }
 })
 
@@ -99,7 +128,7 @@ watch(track, (value) => {
             <p class="track-hero__description">{{ track.description }}</p>
             <div class="track-hero__tags">
               <span v-for="mood in track.moods" :key="mood">{{ mood }}</span>
-              <span>{{ track.year }}</span>
+              <span v-if="track.year">{{ track.year }}</span>
             </div>
             <div class="track-hero__actions">
               <button class="primary-button" @click="player.playTrack(track)">
@@ -111,7 +140,7 @@ watch(track, (value) => {
                 <Maximize2 :size="16" /> 沉浸模式
               </button>
             </div>
-            <div class="track-hero__album">
+            <div v-if="track.album" class="track-hero__album">
               <AudioLines :size="16" />
               <span>收录于</span>
               <strong>{{ track.album }}</strong>
@@ -124,7 +153,7 @@ watch(track, (value) => {
         <div class="track-story__main">
           <p class="eyebrow">ABOUT THIS TRACK</p>
           <h2>歌曲介绍</h2>
-          <p>{{ track.statement }}</p>
+          <p>{{ track.statement || track.description }}</p>
         </div>
         <aside class="track-story__credits">
           <p class="eyebrow">CREDITS</p>
@@ -133,7 +162,7 @@ watch(track, (value) => {
               <dt>{{ credit.role }}</dt>
               <dd>{{ credit.name }}</dd>
             </div>
-            <div><dt>专辑</dt><dd>{{ track.album }}</dd></div>
+            <div v-if="track.album"><dt>专辑</dt><dd>{{ track.album }}</dd></div>
             <div><dt>风格</dt><dd>{{ track.genres.join(' / ') }}</dd></div>
           </dl>
         </aside>
@@ -155,10 +184,16 @@ watch(track, (value) => {
       </section>
     </div>
   </main>
-  <main v-else class="not-found">
-    <p class="eyebrow">404 · TRACK NOT FOUND</p>
-    <h1>没有找到这首歌</h1>
+  <main v-else-if="!catalog.loaded || detailLoading" class="not-found">
+    <p class="eyebrow">LOADING TRACK</p>
+    <h1>正在载入歌曲</h1>
     <RouterLink class="primary-button" to="/discover">返回音乐列表</RouterLink>
+  </main>
+  <main v-else class="not-found">
+    <p class="eyebrow">{{ catalog.error ? 'CATALOG UNAVAILABLE' : '404 · TRACK NOT FOUND' }}</p>
+    <h1>{{ catalog.error || (detailError ? detailError : '没有找到这首歌') }}</h1>
+    <button v-if="!catalog.error && detailError" class="primary-button" @click="loadDetail(slug)">重新加载</button>
+    <RouterLink v-else class="primary-button" to="/discover">返回音乐列表</RouterLink>
   </main>
 </template>
 

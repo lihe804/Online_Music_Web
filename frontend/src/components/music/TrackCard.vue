@@ -11,7 +11,7 @@ const props = defineProps<{
 }>()
 
 const player = usePlayerStore()
-const isCurrent = computed(() => player.currentTrack.id === props.track.id)
+const isCurrent = computed(() => player.currentTrack?.id === props.track.id)
 const isPlaying = computed(() => isCurrent.value && player.isPlaying)
 </script>
 

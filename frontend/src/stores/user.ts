@@ -1,38 +1,70 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
+import { apiRequest } from '../api/client'
 
-export interface DemoUser {
-  displayName: string
+export interface CurrentUser {
+  id: string
   email: string
+  displayName: string
+  avatarUrl: string | null
+  role: 'USER' | 'ADMIN'
+  createdAt: string
 }
 
-const STORAGE_KEY = 'soundfield-demo-user'
-
-function readUser(): DemoUser | null {
-  try {
-    const value = localStorage.getItem(STORAGE_KEY)
-    return value ? JSON.parse(value) : null
-  } catch {
-    return null
-  }
+interface MeData {
+  authenticated: boolean
+  user: CurrentUser | null
 }
 
 export const useUserStore = defineStore('user', () => {
-  const user = ref<DemoUser | null>(readUser())
+  const user = ref<CurrentUser | null>(null)
+  const initialized = ref(false)
+  let restorePromise: Promise<void> | null = null
+
   const isAuthenticated = computed(() => Boolean(user.value))
 
-  function login(email: string, displayName?: string) {
-    user.value = {
-      email,
-      displayName: displayName?.trim() || email.split('@')[0] || '听众',
+  async function fetchMe() {
+    const result = await apiRequest<{ data: MeData }>('/auth/me')
+    user.value = result.data.authenticated ? result.data.user : null
+    initialized.value = true
+  }
+
+  function restoreSession(): Promise<void> {
+    if (!restorePromise) {
+      restorePromise = fetchMe()
+        .catch(() => {
+          user.value = null
+          initialized.value = true
+        })
+        .finally(() => {
+          restorePromise = null
+        })
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(user.value))
+    return restorePromise
   }
 
-  function logout() {
+  async function login(credentials: { email: string; password: string }) {
+    const result = await apiRequest<{ data: CurrentUser }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    })
+    user.value = result.data
+    initialized.value = true
+  }
+
+  async function register(credentials: { email: string; password: string; displayName: string }) {
+    const result = await apiRequest<{ data: CurrentUser }>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    })
+    user.value = result.data
+    initialized.value = true
+  }
+
+  async function logout() {
+    await apiRequest<void>('/auth/logout', { method: 'POST' })
     user.value = null
-    localStorage.removeItem(STORAGE_KEY)
   }
 
-  return { user, isAuthenticated, login, logout }
+  return { user, initialized, isAuthenticated, fetchMe, restoreSession, login, register, logout }
 })
